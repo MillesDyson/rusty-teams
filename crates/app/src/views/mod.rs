@@ -92,6 +92,7 @@ pub mod reaction_picker;
 pub mod reaction_pills;
 pub mod recap_tab;
 mod rsvp_menu;
+pub mod scene_editor;
 pub mod scheduled_toolbar;
 pub mod section_dialog;
 pub mod share_bar;

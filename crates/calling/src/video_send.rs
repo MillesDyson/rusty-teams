@@ -27,6 +27,7 @@ use crate::devices::DeviceChoice;
 use crate::effects::CameraEffects;
 use crate::error::{Error, Result};
 use crate::notices::{CAMERA_STOPPED_NOTICE, SCREEN_SHARE_STOPPED_NOTICE, notice_with_detail};
+use crate::scene::CameraScene;
 use crate::screen::{
     PortalFollowUp, ShareKind, ShareSource, start_portal_capture, start_screen_capture,
 };
@@ -138,7 +139,7 @@ impl LocalSink {
             if self
                 .mirror
                 .as_ref()
-                .is_some_and(|settings| settings.effects().mirror)
+                .is_some_and(|settings| settings.mirror_self_view())
             {
                 picture.flip_horizontally();
             }
@@ -544,8 +545,17 @@ impl LocalVideo {
         self.blur.set_enabled(enabled);
     }
 
+    pub fn set_background_feed(&self, feed: crate::background::BackgroundFeed) {
+        self.blur.set_feed(feed);
+        self.blur.set_enabled(true);
+    }
+
     pub fn set_effects(&self, effects: CameraEffects) {
         self.blur.set_effects(effects);
+    }
+
+    pub fn set_scene(&self, scene: CameraScene) {
+        self.blur.set_scene(scene);
     }
 
     pub fn camera_track(&self) -> RtcVideoTrack {

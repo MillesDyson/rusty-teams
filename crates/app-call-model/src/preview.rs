@@ -28,6 +28,7 @@ pub struct CameraPreview {
     failure: Arc<Mutex<Option<String>>>,
     counted: (Instant, u64),
     fps: Option<f32>,
+    demo_overlay: Mutex<calling::scene::OverlayStage>,
 }
 
 impl CameraPreview {
@@ -43,6 +44,7 @@ impl CameraPreview {
             failure: Arc::new(Mutex::new(None)),
             counted: (Instant::now(), 0),
             fps: None,
+            demo_overlay: Mutex::default(),
         };
         (preview, receiver)
     }
@@ -66,7 +68,7 @@ impl CameraPreview {
             move |buffer| {
                 frames.fetch_add(1, Ordering::Relaxed);
                 if let Some(mut picture) = picture_from_i420(buffer, PREVIEW_MAX_WIDTH) {
-                    if mirror.effects().mirror {
+                    if mirror.mirror_self_view() {
                         picture.flip_horizontally();
                     }
                     hub.publish(VideoKey::LocalCamera, picture);
@@ -83,10 +85,16 @@ impl CameraPreview {
         }
     }
 
+    /// A generated frame with the scene's texts on it; the demo has no camera to segment.
     pub fn publish_demo_frame(&self, tick: u32) {
-        if let Some(picture) =
-            picture_from_i420(pattern_frame(PatternKind::Camera, tick), PREVIEW_MAX_WIDTH)
-        {
+        let mut frame = pattern_frame(PatternKind::Camera, tick);
+        if let Some(overlay) = self.blur.scene().overlay {
+            self.demo_overlay
+                .lock()
+                .expect("demo overlay lock")
+                .blend(&mut frame, &overlay);
+        }
+        if let Some(picture) = picture_from_i420(frame, PREVIEW_MAX_WIDTH) {
             self.hub.publish(VideoKey::LocalCamera, picture);
         }
     }
@@ -101,6 +109,10 @@ impl CameraPreview {
         match choice {
             BackgroundChoice::None => self.apply_background(false, None),
             BackgroundChoice::Blur => self.apply_background(true, None),
+            BackgroundChoice::Video(feed) => {
+                self.blur.set_feed(feed);
+                self.blur.set_enabled(true);
+            }
             BackgroundChoice::Image(path) => {
                 let blur = self.blur.clone();
                 let latest_request = self.background_request.clone();
@@ -120,6 +132,10 @@ impl CameraPreview {
 
     pub fn set_effects(&self, effects: CameraEffects) {
         self.blur.set_effects(effects);
+    }
+
+    pub fn set_scene(&self, scene: calling::scene::CameraScene) {
+        self.blur.set_scene(scene);
     }
 
     fn apply_background(&self, enabled: bool, picture: Option<Arc<BackgroundPicture>>) {

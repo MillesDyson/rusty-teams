@@ -278,6 +278,14 @@ pub struct AppState {
     pub call_mic: calling::MicSettings,
     pub call_video_quality: calling::VideoQuality,
     pub call_effects: calling::CameraEffects,
+    /// The scene editor's setup, as stored.
+    pub call_scene: app_base::camera_scene::SceneSetup,
+    /// `call_scene` with its texts drawn, as the camera thread takes it.
+    pub call_camera_scene: calling::scene::CameraScene,
+    /// The texts `call_camera_scene`'s overlay shows, and whether a drawing is under way.
+    /// The texts and overlay size the current overlay was drawn from.
+    pub(crate) call_scene_drawn: (Vec<app_base::camera_scene::SceneText>, (u32, u32)),
+    pub(crate) call_scene_drawing: bool,
     pub meet_now_pending: bool,
     pub prejoin: Option<crate::call::PendingJoin>,
     pub prejoin_count: u64,
@@ -299,6 +307,8 @@ pub struct AppState {
     pub call_backgrounds: crate::call::BackgroundLibrary,
     pub transfer_picker: Option<AnyView>,
     pub transcript_panel: Option<AnyView>,
+    /// The camera scene editor beside the call stage, while it is open.
+    pub scene_panel: Option<AnyView>,
     pub rings: Rings,
     /// Running meetings per conversation, newest first. A channel can run one per post.
     pub live_meetings: HashMap<String, Vec<LiveMeeting>>,
@@ -489,6 +499,10 @@ impl AppState {
             call_mic: calling::MicSettings::default(),
             call_video_quality: calling::VideoQuality::default(),
             call_effects: calling::CameraEffects::default(),
+            call_scene: Default::default(),
+            call_camera_scene: Default::default(),
+            call_scene_drawn: (Vec::new(), (0, 0)),
+            call_scene_drawing: false,
             meet_now_pending: false,
             prejoin: None,
             prejoin_count: 0,
@@ -512,6 +526,7 @@ impl AppState {
             },
             transfer_picker: None,
             transcript_panel: None,
+            scene_panel: None,
             rings: Rings::default(),
             live_meetings: HashMap::new(),
             live_refreshing: HashSet::new(),
@@ -536,6 +551,12 @@ impl AppState {
         state.call_mic = crate::call::load_mic(&state.store);
         state.call_video_quality = crate::call::load_video_quality(&state.store);
         state.call_effects = crate::call::load_camera_effects(&state.store);
+        state.call_scene = crate::call::load_camera_scene(&state.store);
+        state.call_camera_scene = state.call_scene.to_camera_scene();
+        state.call_scene_drawn = (
+            state.call_scene.texts.clone(),
+            state.call_scene.overlay_size(),
+        );
         state.join_options = crate::call::load_join_options(&state.store);
         state.call_backgrounds.customs = crate::call::load_custom_backgrounds(&state.store);
         state.load_cached_translation_settings();

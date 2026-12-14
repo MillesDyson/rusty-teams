@@ -57,6 +57,13 @@ settings:
     noise_suppression: "Noise suppression"
     noise_suppression_detail: "Removes background noise from your microphone"
     off_in_music_mode: "Off while music mode is on"
+    scene_hint: "Drag yourself and your texts on the preview; drag a corner to resize. Others see the result."
+    scene_needs_background: "Choose a background to move yourself. Texts work without one."
+    scene_add_text: "Add text"
+    scene_reset: "Reset scene"
+    scene_remove_text: "Remove"
+    scene_new_text: "Your text"
+    scene_text_placeholder: "Text"
   help:
     caption_client: CLIENT
     caption_paths: PATHS
@@ -528,10 +535,14 @@ calls:
     auto_framing: Auto framing
     adjust_brightness: Adjust brightness
     soft_focus: Soft focus
+    edit_scene: "Edit scene..."
+    scene_panel: "Camera scene"
+    close_scene_panel: "Close the camera scene"
     background: Background
     background_none: None
     background_blur: Blur
     add_image: Add image...
+    add_image_or_video: Add image or video...
   prejoin:
     camera_off: Your camera is off
     default_device: Default device

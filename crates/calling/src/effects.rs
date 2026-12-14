@@ -13,6 +13,7 @@ use crate::luma_effects::{
 use crate::mask::Mask;
 use crate::matte::{Planes, refine};
 use crate::motion::{LumaGrid, propagate_for_display};
+use crate::scene::{OverlayStage, place_person};
 use crate::standout::Cutout;
 
 pub const SOFT_FOCUS_DEFAULT: u8 = 50;
@@ -95,6 +96,7 @@ pub struct EffectsStage {
     previous_frame: Option<Instant>,
     processed: u64,
     average_ms: f64,
+    overlay: OverlayStage,
     #[cfg(target_os = "linux")]
     gpu: GpuState,
 }
@@ -129,6 +131,7 @@ impl EffectsStage {
             previous_frame: None,
             processed: 0,
             average_ms: 0.,
+            overlay: OverlayStage::default(),
             #[cfg(target_os = "linux")]
             gpu: GpuState::default(),
         }
@@ -138,10 +141,14 @@ impl EffectsStage {
         let effects = self.settings.effects();
         let blur = self.settings.enabled();
         let standout = self.settings.standout();
+        let scene = self.settings.scene();
+        // Moving the person needs a background to show where it was.
+        let placed = blur && !scene.person.is_identity();
+        let auto_framing = effects.auto_framing && !placed;
         if !blur {
             self.settings.set_composed_on_gpu(false);
         }
-        if !blur && !standout && !effects.alters_frame() {
+        if !blur && !standout && !effects.alters_frame() && scene.overlay.is_none() {
             self.previous_frame = None;
             return buffer;
         }
@@ -155,18 +162,26 @@ impl EffectsStage {
             self.adjust_brightness(&mut buffer, width, height, elapsed);
         }
         if (blur || standout || effects.needs_mask()) && self.load_masks() {
-            let fresh = self.refresh_mask(&buffer, effects.auto_framing);
+            let fresh = self.refresh_mask(&buffer, auto_framing);
             if effects.soft_focus {
                 self.soften(&mut buffer, width, height, effects.soft_focus_strength);
             }
             if standout && fresh {
                 self.publish_cutout(&mut buffer);
             }
+            if placed && !self.shown.is_empty() {
+                let (moved, mask) = place_person(&buffer, &self.shown, scene.person);
+                buffer = moved;
+                self.shown = mask;
+            }
             if blur {
                 buffer = self.compose_background(buffer);
             }
         }
-        buffer = self.frame(buffer, effects.auto_framing, elapsed);
+        buffer = self.frame(buffer, auto_framing, elapsed);
+        if let Some(overlay) = &scene.overlay {
+            self.overlay.blend(&mut buffer, overlay);
+        }
         self.record(started);
         buffer
     }
@@ -461,6 +476,24 @@ mod tests {
             brightened = stage.apply_i420(again);
         }
         assert!(brightened.data().0[0] > 30);
+    }
+
+    #[test]
+    fn scene_texts_land_on_the_frame_without_a_background_and_stop_the_mirror() {
+        use crate::scene::{CameraScene, SceneOverlay};
+        let settings = Arc::new(BlurSettings::default());
+        assert!(settings.mirror_self_view());
+        let white = SceneOverlay::new(2, 2, vec![255; 16]).unwrap();
+        settings.set_scene(CameraScene {
+            overlay: Some(Arc::new(white)),
+            ..CameraScene::default()
+        });
+        assert!(settings.active() && !settings.mirror_self_view());
+        let mut stage = EffectsStage::new(settings);
+        let mut buffer = I420Buffer::new(64, 36);
+        buffer.data_mut().0.fill(40);
+        let out = stage.apply_i420(buffer);
+        assert!(out.data().0.iter().take(64).all(|&value| value == 235));
     }
 
     #[test]

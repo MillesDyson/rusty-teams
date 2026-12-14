@@ -1451,6 +1451,7 @@ pub(super) async fn on_command(
         Some(CallCommand::SetShareMotion(on)) => s.local_video.set_motion(on),
         Some(CallCommand::SetShareStandout(on)) => s.local_video.set_standout(on),
         Some(CallCommand::SetCameraEffects(effects)) => s.local_video.set_effects(effects),
+        Some(CallCommand::SetCameraScene(scene)) => s.local_video.set_scene(scene),
         Some(CallCommand::SendReaction(reaction)) => {
             if let Err(error) = s
                 .remote

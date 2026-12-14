@@ -3,7 +3,7 @@ mod mpv_ffi;
 
 use std::path::PathBuf;
 
-pub use mpv_backend::{PlayerUpdate, VideoPlayerSession};
+pub use mpv_backend::{PlayerUpdate, PlayerUpdates, VideoPlayerSession};
 
 pub const MAX_FRAME_EDGE: u32 = 1280;
 
@@ -61,6 +61,11 @@ pub fn available() -> bool {
 /// [`PlaybackPhase::Error`] through the session's updates.
 pub fn open(path: PathBuf) -> Result<VideoPlayerSession, String> {
     mpv_backend::spawn(path)
+}
+
+/// Plays `path` silently and over and over, for a call background.
+pub fn open_looped(path: PathBuf) -> Result<VideoPlayerSession, String> {
+    mpv_backend::spawn_with(path, mpv_backend::BACKGROUND_OPTIONS)
 }
 
 /// The size to decode a `video_size` video at: the same shape, no edge

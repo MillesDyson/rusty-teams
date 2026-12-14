@@ -186,7 +186,7 @@ mod frames {
     use crate::views::activity_panel::ACTIVITY_PROPOSALS_TAG;
     use crate::views::call_mic_meter::MIC_LEVEL_TAG;
     use crate::views::call_transcript::TranscriptPanel;
-    use crate::views::call_view::{CHAT_PANEL_TAG, SIDE_PANEL_HANDLE_TAG};
+    use crate::views::call_view::{CHAT_PANEL_TAG, SCENE_PANEL_TAG, SIDE_PANEL_HANDLE_TAG};
     use crate::views::call_window::CALL_WINDOW_TAG;
     use crate::views::composer::delivery::{
         COMPOSER_IMPORTANCE_LABEL_TAG, COMPOSER_URGENT_BANNER_TAG, DELIVERY_MENU_TAG,
@@ -1676,7 +1676,12 @@ mod frames {
                 describe(header)
             ));
         }
-        for panel_tag in [CHAT_PANEL_TAG, PEOPLE_PANEL, CALL_TRANSCRIPT] {
+        for panel_tag in [
+            CHAT_PANEL_TAG,
+            PEOPLE_PANEL,
+            CALL_TRANSCRIPT,
+            SCENE_PANEL_TAG,
+        ] {
             let Some(panel) = call_visual.debug_bounds(panel_tag) else {
                 continue;
             };
@@ -2048,7 +2053,7 @@ mod frames {
                     describe(handle)
                 ));
             }
-            for neighbour in [CHAT_PANEL_TAG, PEOPLE_PANEL]
+            for neighbour in [CHAT_PANEL_TAG, PEOPLE_PANEL, SCENE_PANEL_TAG]
                 .into_iter()
                 .chain(CALL_GUARDED.iter().copied())
             {

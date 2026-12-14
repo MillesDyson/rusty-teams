@@ -106,7 +106,18 @@ fn rotation_filter(degrees: i64) -> &'static [u8] {
     }
 }
 
+/// Options for a call background: no sound and no end, the clip starts over.
+pub(super) const BACKGROUND_OPTIONS: &[(&CStr, &CStr)] =
+    &[(c"aid", c"no"), (c"mute", c"yes"), (c"loop-file", c"inf")];
+
 pub(super) fn spawn(path: PathBuf) -> Result<VideoPlayerSession, String> {
+    spawn_with(path, &[])
+}
+
+pub(super) fn spawn_with(
+    path: PathBuf,
+    extra: &'static [(&'static CStr, &'static CStr)],
+) -> Result<VideoPlayerSession, String> {
     if !super::available() {
         return Err("libmpv is not installed".to_owned());
     }
@@ -116,7 +127,7 @@ pub(super) fn spawn(path: PathBuf) -> Result<VideoPlayerSession, String> {
     std::thread::Builder::new()
         .name("video-player".to_owned())
         .spawn(move || {
-            match Player::start(&path, &worker_control) {
+            match Player::start(&path, extra, &worker_control) {
                 Ok(mut player) => player.run(&worker_control, &worker_latest),
                 Err(error) => worker_latest.publish(Observed::failed(error).snapshot(), None),
             }
@@ -338,9 +349,13 @@ struct Player {
 }
 
 impl Player {
-    fn start(path: &Path, control: &Arc<Control>) -> Result<Self, String> {
+    fn start(
+        path: &Path,
+        extra: &[(&CStr, &CStr)],
+        control: &Arc<Control>,
+    ) -> Result<Self, String> {
         let mut client = Client::create()?;
-        for &(name, value) in REQUIRED_OPTIONS {
+        for &(name, value) in REQUIRED_OPTIONS.iter().chain(extra) {
             client
                 .set_option(name, value)
                 .map_err(|error| format!("option {name:?} failed: {error}"))?;

@@ -1,4 +1,7 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use serde_json::Value;
@@ -22,6 +25,79 @@ pub enum BackgroundChoice {
     None,
     Blur,
     Image(PathBuf),
+    /// A moving background: whoever plays the video pushes its frames into the feed.
+    Video(BackgroundFeed),
+}
+
+/// The newest frame of a moving background and the file it comes from. The camera reads it on
+/// every frame; the player watches [`BackgroundFeed::read_within`] to play only while a camera
+/// shows it.
+#[derive(Clone, Default)]
+pub struct BackgroundFeed(Arc<FeedState>);
+
+#[derive(Default)]
+struct FeedState {
+    source: Mutex<Option<PathBuf>>,
+    frame: Mutex<Option<Arc<BackgroundPicture>>>,
+    last_read_ms: AtomicU64,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as u64)
+}
+
+impl BackgroundFeed {
+    /// Names the video to play. A new file drops the old file's last frame.
+    pub fn set_source(&self, path: PathBuf) {
+        let mut source = self.0.source.lock().expect("feed source lock");
+        if source.as_ref() != Some(&path) {
+            *source = Some(path);
+            *self.0.frame.lock().expect("feed frame lock") = None;
+        }
+    }
+
+    pub fn source(&self) -> Option<PathBuf> {
+        self.0.source.lock().expect("feed source lock").clone()
+    }
+
+    /// Stores a frame of `source`; a frame of a file no longer chosen is dropped.
+    pub fn push(&self, source: &Path, picture: BackgroundPicture) {
+        let current = self.0.source.lock().expect("feed source lock");
+        if current.as_deref() == Some(source) {
+            *self.0.frame.lock().expect("feed frame lock") = Some(Arc::new(picture));
+        }
+    }
+
+    /// The newest frame; `None` until the first one, which shows as a blurred background.
+    pub fn latest(&self) -> Option<Arc<BackgroundPicture>> {
+        self.0.last_read_ms.store(now_ms(), Ordering::Relaxed);
+        self.0.frame.lock().expect("feed frame lock").clone()
+    }
+
+    /// Whether a camera asked for a frame in the last `window`.
+    pub fn read_within(&self, window: std::time::Duration) -> bool {
+        let last = self.0.last_read_ms.load(Ordering::Relaxed);
+        last > 0 && now_ms().saturating_sub(last) <= window.as_millis() as u64
+    }
+}
+
+impl PartialEq for BackgroundFeed {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for BackgroundFeed {}
+
+impl std::fmt::Debug for BackgroundFeed {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("BackgroundFeed")
+            .field("source", &self.source())
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -244,6 +320,9 @@ impl BackgroundPicture {
     }
 
     pub fn covering(&self, width: usize, height: usize) -> Vec<u8> {
+        if (self.width, self.height) == (width, height) {
+            return self.rgb.clone();
+        }
         let scale = (width as f32 / self.width as f32).max(height as f32 / self.height as f32);
         let offset_x = (self.width as f32 * scale - width as f32) / 2.;
         let offset_y = (self.height as f32 * scale - height as f32) / 2.;
@@ -402,5 +481,28 @@ mod tests {
         std::fs::write(&path, b"not a picture").unwrap();
         assert!(BackgroundPicture::load(&path).is_err());
         let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[test]
+    fn a_feed_shows_its_newest_frame_and_forgets_it_for_another_file() {
+        let feed = BackgroundFeed::default();
+        assert!(!feed.read_within(std::time::Duration::from_secs(60)));
+        feed.set_source(PathBuf::from("/clips/a.mp4"));
+        assert!(feed.latest().is_none());
+        assert!(feed.read_within(std::time::Duration::from_secs(60)));
+        let a = Path::new("/clips/a.mp4");
+        feed.push(
+            Path::new("/clips/b.mp4"),
+            BackgroundPicture::from_rgb(vec![5; 3], 1, 1).unwrap(),
+        );
+        assert!(feed.latest().is_none());
+        feed.push(a, BackgroundPicture::from_rgb(vec![9; 3], 1, 1).unwrap());
+        assert_eq!(feed.latest().unwrap().covering(1, 1), vec![9, 9, 9]);
+        feed.set_source(PathBuf::from("/clips/a.mp4"));
+        assert!(feed.latest().is_some());
+        feed.set_source(PathBuf::from("/clips/b.mp4"));
+        assert!(feed.latest().is_none());
+        assert_eq!(feed.clone(), feed);
+        assert_ne!(BackgroundFeed::default(), feed);
     }
 }

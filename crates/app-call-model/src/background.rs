@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use calling::{BackgroundCache, BackgroundChoice, DefaultBackground};
+use calling::{BackgroundCache, BackgroundChoice, BackgroundFeed, DefaultBackground};
 
 pub const BACKGROUND_META_KEY: &str = "call_background";
 pub const CUSTOM_BACKGROUNDS_META_KEY: &str = "call_background_custom";
@@ -94,6 +94,10 @@ pub struct BackgroundLibrary {
     pub images: Vec<DefaultBackground>,
     pub customs: Vec<PathBuf>,
     pub refreshing: bool,
+    /// Frames of the chosen video, filled by the app's player while a camera shows them.
+    pub video_feed: BackgroundFeed,
+    /// libmpv loaded: own backgrounds may be videos. Without it a stored video blurs.
+    pub videos: bool,
 }
 
 impl BackgroundLibrary {
@@ -105,6 +109,8 @@ impl BackgroundLibrary {
             images,
             customs: Vec::new(),
             refreshing: false,
+            video_feed: BackgroundFeed::default(),
+            videos: false,
         }
     }
 
@@ -144,6 +150,13 @@ impl BackgroundLibrary {
         match pick {
             BackgroundPick::None => Some(BackgroundChoice::None),
             BackgroundPick::Blur => Some(BackgroundChoice::Blur),
+            BackgroundPick::Custom(path) if is_video_file(path) && !self.videos => {
+                Some(BackgroundChoice::Blur)
+            }
+            BackgroundPick::Custom(path) if is_video_file(path) => {
+                self.video_feed.set_source(path.clone());
+                Some(BackgroundChoice::Video(self.video_feed.clone()))
+            }
             BackgroundPick::Custom(path) => Some(BackgroundChoice::Image(path.clone())),
             BackgroundPick::Default(id) => self.cached_image(id).map(BackgroundChoice::Image),
         }
@@ -216,6 +229,17 @@ pub fn is_image_file(path: &Path) -> bool {
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| {
             ["jpg", "jpeg", "png"]
+                .iter()
+                .any(|known| extension.eq_ignore_ascii_case(known))
+        })
+}
+
+/// Videos the background player loops behind the person.
+pub fn is_video_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            ["mp4", "m4v", "mov", "webm", "mkv", "avi"]
                 .iter()
                 .any(|known| extension.eq_ignore_ascii_case(known))
         })
@@ -313,5 +337,25 @@ mod tests {
         assert!(is_image_file(Path::new("c.png")));
         assert!(!is_image_file(Path::new("d.gif")));
         assert!(!is_image_file(Path::new("noextension")));
+    }
+
+    #[test]
+    fn an_own_video_plays_through_the_feed_and_names_its_file() {
+        assert!(is_video_file(Path::new("/clips/loop.MP4")));
+        assert!(!is_video_file(Path::new("/clips/still.png")));
+        let mut library =
+            BackgroundLibrary::new(std::env::temp_dir().join("calls-test-no-such-cache"));
+        let clip = PathBuf::from("/clips/loop.webm");
+        assert_eq!(
+            library.choice_for(&BackgroundPick::Custom(clip.clone())),
+            Some(BackgroundChoice::Blur),
+            "without libmpv a stored video blurs"
+        );
+        library.videos = true;
+        assert_eq!(
+            library.choice_for(&BackgroundPick::Custom(clip.clone())),
+            Some(BackgroundChoice::Video(library.video_feed.clone()))
+        );
+        assert_eq!(library.video_feed.source(), Some(clip));
     }
 }

@@ -45,6 +45,7 @@ pub struct PrejoinView {
     output: DeviceChoice,
     applied_background: crate::call::BackgroundPick,
     applied_quality: calling::VideoQuality,
+    applied_scene: calling::scene::CameraScene,
     tick: u32,
     _subscription: Subscription,
     _release: Subscription,
@@ -97,6 +98,8 @@ impl PrejoinView {
     ) -> Self {
         let subscription = cx.observe(&app, |view, _, cx| {
             view.sync_background(cx);
+            view.sync_scene(cx);
+            view.sync_scene(cx);
             view.sync_quality(cx);
         });
         let release = cx.on_release(|view, cx| view.preview.stop(cx));
@@ -125,6 +128,7 @@ impl PrejoinView {
             output,
             applied_background: crate::call::BackgroundPick::None,
             applied_quality,
+            applied_scene: calling::scene::CameraScene::default(),
             tick: 0,
             _subscription: subscription,
             _release: release,
@@ -228,6 +232,16 @@ impl PrejoinView {
             self.applied_background = pick;
         }
         cx.notify();
+    }
+
+    /// The preview shows the camera scene, so the picture does not change on joining.
+    fn sync_scene(&mut self, cx: &mut Context<Self>) {
+        let scene = self.app.read(cx).call_camera_scene.clone();
+        if scene != self.applied_scene {
+            self.preview.set_scene(scene.clone());
+            self.applied_scene = scene;
+            cx.notify();
+        }
     }
 
     fn sync_quality(&mut self, cx: &mut Context<Self>) {

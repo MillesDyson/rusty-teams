@@ -79,6 +79,23 @@ impl AppState {
         cx.notify();
     }
 
+    /// Opens the camera scene editor beside the stage; it sits next to the other panels.
+    pub fn open_call_scene(&mut self, panel: AnyView, cx: &mut Context<Self>) {
+        if self.call.is_none() {
+            return;
+        }
+        self.scene_panel = Some(panel);
+        cx.emit(AppEvent::Call);
+        cx.notify();
+    }
+
+    pub fn close_call_scene(&mut self, cx: &mut Context<Self>) {
+        if self.scene_panel.take().is_some() {
+            cx.emit(AppEvent::Call);
+            cx.notify();
+        }
+    }
+
     pub fn close_call_transcript(&mut self, cx: &mut Context<Self>) {
         if let Some(call) = self.call.as_mut() {
             call.transcript_open = false;

@@ -348,6 +348,8 @@ pub struct CameraMenu {
     pub images: Vec<(String, String, Option<PathBuf>)>,
     pub customs: Vec<PathBuf>,
     pub quality: calling::VideoQuality,
+    /// Own backgrounds may be videos (libmpv is there).
+    pub videos: bool,
 }
 
 impl CameraMenu {
@@ -393,6 +395,7 @@ impl CameraMenu {
                 .cloned()
                 .collect(),
             quality: state.call_video_quality,
+            videos: state.call_backgrounds.videos,
         }
     }
 }
@@ -455,6 +458,13 @@ fn thumbnail(
         .cursor_pointer()
         .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
         .child(match path {
+            Some(path) if crate::call::background::is_video_file(&path) => div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon(IconName::Video, 20., theme::text_muted()))
+                .into_any_element(),
             Some(path) => img(bounded(path))
                 .size_full()
                 .object_fit(ObjectFit::Cover)
@@ -488,6 +498,7 @@ fn effect_switch_item(
 }
 
 pub fn effect_items(popup: PopupMenu, app: &Entity<AppState>) -> PopupMenu {
+    let scene_app = app.clone();
     popup
         .separator()
         .item(PopupMenuItem::label(tr("calls.chrome.effects")))
@@ -519,6 +530,37 @@ pub fn effect_items(popup: PopupMenu, app: &Entity<AppState>) -> PopupMenu {
             |effects| effects.soft_focus,
             |effects| effects.soft_focus = !effects.soft_focus,
         ))
+        .item(
+            PopupMenuItem::new(tr("calls.chrome.edit_scene")).on_click(move |_, _, cx| {
+                open_scene_editor(&scene_app, cx);
+            }),
+        )
+}
+
+/// In a call the scene editor opens beside the stage and edits the call's own picture;
+/// outside one it is in Settings > Devices.
+fn open_scene_editor(app: &Entity<AppState>, cx: &mut App) {
+    if app.read(cx).call.is_some() {
+        let editor_app = app.clone();
+        let editor = cx.new(|cx| {
+            super::scene_editor::SceneEditor::new(
+                editor_app,
+                super::scene_editor::SceneFrames::Call,
+                super::call_view::SCENE_CANVAS_WIDTH,
+                true,
+                cx,
+            )
+        });
+        app.update(cx, |state, cx| state.open_call_scene(editor.into(), cx));
+        return;
+    }
+    crate::main_window::show(cx);
+    let app = app.clone();
+    cx.defer(move |cx| {
+        app.update(cx, |state, cx| {
+            state.open_settings(crate::settings_section::SettingsSection::Devices, cx)
+        })
+    });
 }
 
 pub fn background_items(popup: PopupMenu, app: &Entity<AppState>, menu: &CameraMenu) -> PopupMenu {
@@ -584,8 +626,13 @@ pub fn background_items(popup: PopupMenu, app: &Entity<AppState>, menu: &CameraM
                 .children(defaults.chain(customs))
         }));
     }
+    let add_label = if menu.videos {
+        tr("calls.chrome.add_image_or_video")
+    } else {
+        tr("calls.chrome.add_image")
+    };
     popup.item(
-        PopupMenuItem::new(tr("calls.chrome.add_image"))
+        PopupMenuItem::new(add_label)
             .icon(IconName::Plus)
             .on_click(move |_, _, cx| {
                 add_app.update(cx, |state, cx| state.add_call_background(cx))

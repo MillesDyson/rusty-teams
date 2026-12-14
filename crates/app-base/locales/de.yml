@@ -57,6 +57,13 @@ settings:
     noise_suppression: "Rauschunterdrückung"
     noise_suppression_detail: "Entfernt Hintergrundgeräusche aus Ihrem Mikrofon"
     off_in_music_mode: "Aus, solange der Musikmodus an ist"
+    scene_hint: "Ziehen Sie sich und Ihre Texte in der Vorschau an ihren Platz; ziehen Sie an einer Ecke, um die Grösse zu ändern. Andere sehen das Ergebnis."
+    scene_needs_background: "Wählen Sie einen Hintergrund, um sich zu verschieben. Texte gehen auch ohne."
+    scene_add_text: "Text hinzufügen"
+    scene_reset: "Szene zurücksetzen"
+    scene_remove_text: "Entfernen"
+    scene_new_text: "Ihr Text"
+    scene_text_placeholder: "Text"
   help:
     caption_client: CLIENT
     caption_paths: PFADE
@@ -528,10 +535,14 @@ calls:
     auto_framing: Automatischer Bildausschnitt
     adjust_brightness: Helligkeit anpassen
     soft_focus: Weichzeichner
+    edit_scene: "Szene bearbeiten..."
+    scene_panel: "Kameraszene"
+    close_scene_panel: "Kameraszene schliessen"
     background: Hintergrund
     background_none: Keiner
     background_blur: Unscharf
     add_image: Bild hinzufügen...
+    add_image_or_video: Bild oder Video hinzufügen...
   prejoin:
     camera_off: Ihre Kamera ist aus
     default_device: Standardgerät

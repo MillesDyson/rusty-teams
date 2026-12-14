@@ -10,6 +10,7 @@ mod agent_direct;
 pub mod agents;
 #[cfg(target_os = "macos")]
 mod app_menu;
+mod background_video;
 pub mod call;
 mod i18n;
 mod inline_video;
@@ -381,6 +382,7 @@ fn main() {
                 });
             }
             views::shell::install_globals(&state, user_input, cx);
+            background_video::install(&state, cx);
             #[cfg(target_os = "macos")]
             mac_terminate::attach(&state, cx);
             #[cfg(target_os = "macos")]

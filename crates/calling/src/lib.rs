@@ -64,6 +64,7 @@ pub mod relay;
 pub mod renegotiation;
 pub mod ring;
 pub mod roster;
+pub mod scene;
 pub mod screen;
 pub mod sdp;
 pub mod segmentation;
@@ -88,7 +89,9 @@ pub mod whiteboard;
 pub(crate) mod win_timer;
 
 pub use audio_io::AudioMode;
-pub use background::{BackgroundCache, BackgroundChoice, BackgroundPicture, DefaultBackground};
+pub use background::{
+    BackgroundCache, BackgroundChoice, BackgroundFeed, BackgroundPicture, DefaultBackground,
+};
 pub use breakout::BreakoutMove;
 pub use call::{AcceptMode, CallOptions, CallReport, CallSpec, run_test_call};
 pub use camera::{CameraCaptureStats, CameraDevice, camera_entries};
