@@ -1242,7 +1242,7 @@ impl AppState {
             return;
         }
         self.call_scene = setup;
-        if self.call_scene.texts == self.call_scene_drawn {
+        if self.scene_drawn() {
             let scene = calling::scene::CameraScene {
                 person: self.call_scene.person.into(),
                 overlay: self.call_camera_scene.overlay.clone(),
@@ -1254,27 +1254,47 @@ impl AppState {
         cx.notify();
     }
 
+    /// The editor saw a camera frame of another shape: texts are drawn for that shape.
+    pub fn set_call_scene_aspect(&mut self, aspect: i32, cx: &mut Context<Self>) {
+        if aspect != self.call_scene.aspect {
+            let setup = SceneSetup {
+                aspect,
+                ..self.call_scene.clone()
+            };
+            self.set_call_scene(setup, cx);
+        }
+    }
+
+    fn scene_drawn(&self) -> bool {
+        let (texts, size) = &self.call_scene_drawn;
+        *texts == self.call_scene.texts && *size == self.call_scene.overlay_size()
+    }
+
     fn draw_scene_texts(&mut self, cx: &mut Context<Self>) {
         if self.call_scene_drawing {
             return;
         }
         self.call_scene_drawing = true;
         let texts = self.call_scene.texts.clone();
-        let drawing = cx.background_spawn({
-            let texts = texts.clone();
-            async move { app_base::camera_scene::render_overlay(&texts).map(std::sync::Arc::new) }
-        });
+        let size = self.call_scene.overlay_size();
+        let drawing =
+            cx.background_spawn({
+                let texts = texts.clone();
+                async move {
+                    app_base::camera_scene::render_overlay(&texts, size).map(std::sync::Arc::new)
+                }
+            });
         cx.spawn(async move |this, cx| {
             let overlay = drawing.await;
             this.update(cx, |state, cx| {
                 state.call_scene_drawing = false;
-                state.call_scene_drawn = texts;
+                state.call_scene_drawn = (texts, size);
                 let scene = calling::scene::CameraScene {
                     person: state.call_scene.person.into(),
                     overlay,
                 };
                 state.apply_camera_scene(scene, cx);
-                if state.call_scene.texts != state.call_scene_drawn {
+                if !state.scene_drawn() {
                     state.draw_scene_texts(cx);
                 }
             })
@@ -1296,6 +1316,15 @@ impl AppState {
             call.model.background = pick;
         }
         self.send_background_command(cx);
+        cx.notify();
+    }
+
+    /// The app found libmpv: own backgrounds may be videos, and a stored video starts playing.
+    pub fn enable_video_backgrounds(&mut self, cx: &mut Context<Self>) {
+        self.call_backgrounds.videos = true;
+        if matches!(&self.call_background, BackgroundPick::Custom(path) if is_video_file(path)) {
+            self.send_background_command(cx);
+        }
         cx.notify();
     }
 
@@ -1399,10 +1428,10 @@ impl AppState {
                 return;
             };
             this.update(cx, |state, cx| {
-                let video = state.call_video_backgrounds && is_video_file(&path);
+                let video = state.call_backgrounds.videos && is_video_file(&path);
                 if !is_image_file(&path) && !video {
-                    let notice = if state.call_video_backgrounds {
-                        "Pick a JPG or PNG picture, or an MP4, MOV or WebM video"
+                    let notice = if state.call_backgrounds.videos {
+                        "Pick a JPG or PNG picture, or an MP4, MOV, WebM, MKV or AVI video"
                     } else {
                         "Pick a JPG or PNG picture"
                     };
@@ -2386,6 +2415,7 @@ mod tests {
                 scale: 600,
             },
             texts: vec![SceneText::new("On air")],
+            ..SceneSetup::default()
         };
         cx.update(|cx| app.update(cx, |state, cx| state.set_call_scene(setup.clone(), cx)));
         cx.run_until_parked();

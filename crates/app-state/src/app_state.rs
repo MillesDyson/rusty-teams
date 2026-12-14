@@ -283,10 +283,9 @@ pub struct AppState {
     /// `call_scene` with its texts drawn, as the camera thread takes it.
     pub call_camera_scene: calling::scene::CameraScene,
     /// The texts `call_camera_scene`'s overlay shows, and whether a drawing is under way.
-    pub(crate) call_scene_drawn: Vec<app_base::camera_scene::SceneText>,
+    /// The texts and overlay size the current overlay was drawn from.
+    pub(crate) call_scene_drawn: (Vec<app_base::camera_scene::SceneText>, (u32, u32)),
     pub(crate) call_scene_drawing: bool,
-    /// Set by the app when libmpv loads: own backgrounds may then be videos.
-    pub call_video_backgrounds: bool,
     pub meet_now_pending: bool,
     pub prejoin: Option<crate::call::PendingJoin>,
     pub prejoin_count: u64,
@@ -501,9 +500,8 @@ impl AppState {
             call_effects: calling::CameraEffects::default(),
             call_scene: Default::default(),
             call_camera_scene: Default::default(),
-            call_scene_drawn: Vec::new(),
+            call_scene_drawn: (Vec::new(), (0, 0)),
             call_scene_drawing: false,
-            call_video_backgrounds: false,
             meet_now_pending: false,
             prejoin: None,
             prejoin_count: 0,
@@ -554,7 +552,10 @@ impl AppState {
         state.call_effects = crate::call::load_camera_effects(&state.store);
         state.call_scene = crate::call::load_camera_scene(&state.store);
         state.call_camera_scene = state.call_scene.to_camera_scene();
-        state.call_scene_drawn = state.call_scene.texts.clone();
+        state.call_scene_drawn = (
+            state.call_scene.texts.clone(),
+            state.call_scene.overlay_size(),
+        );
         state.join_options = crate::call::load_join_options(&state.store);
         state.call_backgrounds.customs = crate::call::load_custom_backgrounds(&state.store);
         state.load_cached_translation_settings();

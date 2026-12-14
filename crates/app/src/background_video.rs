@@ -24,10 +24,7 @@ pub fn install(state: &Entity<AppState>, cx: &mut App) {
         if !executor.spawn(async { video_player::available() }).await {
             return;
         }
-        let known = state.update(cx, |state, cx| {
-            state.call_video_backgrounds = true;
-            cx.notify();
-        });
+        let known = state.update(cx, |state, cx| state.enable_video_backgrounds(cx));
         if known.is_err() {
             return;
         }
@@ -83,7 +80,7 @@ async fn forward_frames(
         }
         last = Some(Instant::now());
         if let Some(picture) = picture_of(&frame) {
-            feed.push(picture);
+            feed.push(&path, picture);
         }
     }
 }

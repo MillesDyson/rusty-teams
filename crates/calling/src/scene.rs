@@ -46,26 +46,6 @@ impl PersonPlacement {
         }
     }
 
-    pub fn to_meta(&self) -> String {
-        format!("x={},y={},scale={}", self.x, self.y, self.scale)
-    }
-
-    pub fn from_meta(value: &str) -> PersonPlacement {
-        let mut placement = PersonPlacement::default();
-        for (key, setting) in value.split(',').filter_map(|part| part.split_once('=')) {
-            let Ok(number) = setting.trim().parse::<i32>() else {
-                continue;
-            };
-            match key.trim() {
-                "x" => placement.x = number,
-                "y" => placement.y = number,
-                "scale" => placement.scale = number,
-                _ => {}
-            }
-        }
-        placement.clamped()
-    }
-
     /// Where the person's picture lands in a `width` x `height` frame: left, top, width,
     /// height in pixels, all even so the chroma planes line up.
     fn rect(&self, width: usize, height: usize) -> (i64, i64, usize, usize) {
@@ -102,14 +82,6 @@ impl SceneOverlay {
                 rgba,
             },
         )
-    }
-
-    pub fn is_blank(&self) -> bool {
-        self.rgba
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .all(|pixel| pixel[3] == 0)
     }
 }
 
@@ -408,29 +380,6 @@ mod tests {
     }
 
     #[test]
-    fn placement_survives_the_meta_text_and_is_clamped() {
-        let placement = PersonPlacement {
-            x: 250,
-            y: 700,
-            scale: 600,
-        };
-        assert_eq!(PersonPlacement::from_meta(&placement.to_meta()), placement);
-        let wild = PersonPlacement::from_meta("x=-50,y=4000,scale=9");
-        assert_eq!(
-            wild,
-            PersonPlacement {
-                x: 0,
-                y: 1000,
-                scale: SCALE_MIN
-            }
-        );
-        assert_eq!(
-            PersonPlacement::from_meta("nonsense"),
-            PersonPlacement::default()
-        );
-    }
-
-    #[test]
     fn a_smaller_person_moves_with_its_mask_and_leaves_background_around() {
         let buffer = frame(64, 32, |column, _| if column < 40 { 200 } else { 90 });
         let mask = Mask::filled(16, 8, 1.);
@@ -521,6 +470,5 @@ mod tests {
     fn an_overlay_needs_its_whole_picture() {
         assert!(SceneOverlay::new(2, 2, vec![0; 15]).is_none());
         assert!(SceneOverlay::new(0, 2, Vec::new()).is_none());
-        assert!(SceneOverlay::new(1, 1, vec![0; 4]).unwrap().is_blank());
     }
 }

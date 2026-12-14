@@ -395,7 +395,7 @@ impl CameraMenu {
                 .cloned()
                 .collect(),
             quality: state.call_video_quality,
-            videos: state.call_video_backgrounds,
+            videos: state.call_backgrounds.videos,
         }
     }
 }

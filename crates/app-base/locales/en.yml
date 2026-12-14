@@ -57,7 +57,6 @@ settings:
     noise_suppression: "Noise suppression"
     noise_suppression_detail: "Removes background noise from your microphone"
     off_in_music_mode: "Off while music mode is on"
-    scene: "SCENE"
     scene_hint: "Drag yourself and your texts on the preview; drag a corner to resize. Others see the result."
     scene_needs_background: "Choose a background to move yourself. Texts work without one."
     scene_add_text: "Add text"

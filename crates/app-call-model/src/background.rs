@@ -96,6 +96,8 @@ pub struct BackgroundLibrary {
     pub refreshing: bool,
     /// Frames of the chosen video, filled by the app's player while a camera shows them.
     pub video_feed: BackgroundFeed,
+    /// libmpv loaded: own backgrounds may be videos. Without it a stored video blurs.
+    pub videos: bool,
 }
 
 impl BackgroundLibrary {
@@ -108,6 +110,7 @@ impl BackgroundLibrary {
             customs: Vec::new(),
             refreshing: false,
             video_feed: BackgroundFeed::default(),
+            videos: false,
         }
     }
 
@@ -147,6 +150,9 @@ impl BackgroundLibrary {
         match pick {
             BackgroundPick::None => Some(BackgroundChoice::None),
             BackgroundPick::Blur => Some(BackgroundChoice::Blur),
+            BackgroundPick::Custom(path) if is_video_file(path) && !self.videos => {
+                Some(BackgroundChoice::Blur)
+            }
             BackgroundPick::Custom(path) if is_video_file(path) => {
                 self.video_feed.set_source(path.clone());
                 Some(BackgroundChoice::Video(self.video_feed.clone()))
@@ -337,8 +343,15 @@ mod tests {
     fn an_own_video_plays_through_the_feed_and_names_its_file() {
         assert!(is_video_file(Path::new("/clips/loop.MP4")));
         assert!(!is_video_file(Path::new("/clips/still.png")));
-        let library = BackgroundLibrary::new(std::env::temp_dir().join("calls-test-no-such-cache"));
+        let mut library =
+            BackgroundLibrary::new(std::env::temp_dir().join("calls-test-no-such-cache"));
         let clip = PathBuf::from("/clips/loop.webm");
+        assert_eq!(
+            library.choice_for(&BackgroundPick::Custom(clip.clone())),
+            Some(BackgroundChoice::Blur),
+            "without libmpv a stored video blurs"
+        );
+        library.videos = true;
         assert_eq!(
             library.choice_for(&BackgroundPick::Custom(clip.clone())),
             Some(BackgroundChoice::Video(library.video_feed.clone()))

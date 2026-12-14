@@ -57,13 +57,12 @@ settings:
     noise_suppression: "Rauschunterdrückung"
     noise_suppression_detail: "Entfernt Hintergrundgeräusche aus Ihrem Mikrofon"
     off_in_music_mode: "Aus, solange der Musikmodus an ist"
-    scene: "SZENE"
-    scene_hint: "Ziehe dich und deine Texte in der Vorschau an ihren Platz; ziehe an einer Ecke, um sie zu skalieren. Andere sehen das Ergebnis."
-    scene_needs_background: "Wähle einen Hintergrund, um dich zu verschieben. Texte gehen auch ohne."
+    scene_hint: "Ziehen Sie sich und Ihre Texte in der Vorschau an ihren Platz; ziehen Sie an einer Ecke, um die Grösse zu ändern. Andere sehen das Ergebnis."
+    scene_needs_background: "Wählen Sie einen Hintergrund, um sich zu verschieben. Texte gehen auch ohne."
     scene_add_text: "Text hinzufügen"
     scene_reset: "Szene zurücksetzen"
     scene_remove_text: "Entfernen"
-    scene_new_text: "Dein Text"
+    scene_new_text: "Ihr Text"
     scene_text_placeholder: "Text"
   help:
     caption_client: CLIENT

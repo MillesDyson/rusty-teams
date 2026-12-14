@@ -758,7 +758,11 @@ mod tests {
         let feed = BackgroundFeed::default();
         settings.set_feed(feed.clone());
         assert!(settings.picture().is_none());
-        feed.push(BackgroundPicture::from_rgb(vec![7; 3], 1, 1).unwrap());
+        feed.set_source(std::path::PathBuf::from("/clips/loop.mp4"));
+        feed.push(
+            std::path::Path::new("/clips/loop.mp4"),
+            BackgroundPicture::from_rgb(vec![7; 3], 1, 1).unwrap(),
+        );
         assert_eq!(settings.picture().unwrap().covering(1, 1), vec![7, 7, 7]);
         let still = Arc::new(BackgroundPicture::from_rgb(vec![1; 3], 1, 1).unwrap());
         settings.set_picture(Some(still.clone()));

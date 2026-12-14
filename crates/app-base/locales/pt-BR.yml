@@ -57,7 +57,6 @@ settings:
     noise_suppression: "Supressão de ruído"
     noise_suppression_detail: "Remove ruídos de fundo do seu microfone"
     off_in_music_mode: "Desativado enquanto o modo música estiver ligado"
-    scene: "CENA"
     scene_hint: "Arraste você e seus textos na prévia; arraste um canto para mudar o tamanho. Os outros veem o resultado."
     scene_needs_background: "Escolha um plano de fundo para se mover. Textos funcionam sem ele."
     scene_add_text: "Adicionar texto"

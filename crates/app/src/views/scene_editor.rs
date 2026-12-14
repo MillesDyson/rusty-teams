@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use app_base::camera_scene::{
-    Placement, SceneSetup, SceneText, TEXT_SIZE_MAX, TEXT_SIZE_MIN, TEXTS_MAX, text_bounds,
+    ASPECT_MAX, ASPECT_MIN, Placement, SceneSetup, SceneText, TEXT_SIZE_MAX, TEXT_SIZE_MIN,
+    TEXTS_MAX, text_bounds,
 };
 use calling::VideoKey;
 use calling::scene::{SCALE_MAX, SCALE_MIN, SCENE_UNIT};
@@ -14,6 +15,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::call_extras::{CameraMenu, background_items};
@@ -55,6 +57,8 @@ struct Drag {
 /// A box in thousandths of the frame: left, top, right, bottom.
 pub type SceneBox = (i32, i32, i32, i32);
 
+type MeasuredTexts = (Vec<SceneText>, (u32, u32));
+
 /// Where the canvas picture comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SceneFrames {
@@ -74,7 +78,8 @@ pub struct SceneEditor {
     selected: Option<Target>,
     drag: Option<Drag>,
     input: Option<(usize, Entity<InputState>, Subscription)>,
-    bounds: (Vec<SceneText>, Vec<SceneBox>),
+    /// Text boxes and the texts and overlay size they were measured for.
+    bounds: (MeasuredTexts, Vec<SceneBox>),
     _app_subscription: Subscription,
 }
 
@@ -96,6 +101,22 @@ pub fn shown_box(scene_box: SceneBox, mirrored: bool) -> SceneBox {
     } else {
         scene_box
     }
+}
+
+/// The part of a box inside the frame; an empty box keeps its centre.
+pub fn clipped_box(scene_box: SceneBox) -> SceneBox {
+    let (left, top, right, bottom) = scene_box;
+    let clip = |value: i32| value.clamp(0, SCENE_UNIT);
+    (clip(left), clip(top), clip(right), clip(bottom))
+}
+
+/// A frame's width per 1000 of height, as the scene stores it.
+fn frame_aspect(image: &RenderImage) -> Option<i32> {
+    let size = image.size(0);
+    let (width, height) = (size.width.0, size.height.0);
+    (width > 0 && height > 0).then(|| {
+        (width as i64 * 1000 / height as i64).clamp(ASPECT_MIN as i64, ASPECT_MAX as i64) as i32
+    })
 }
 
 /// The setup after dragging `target` by `moved` canvas pixels from `origin`, on a canvas of
@@ -170,6 +191,16 @@ impl SceneEditor {
         cx: &mut Context<Self>,
     ) -> Self {
         let app_subscription = cx.observe(&app, |_, _, cx| cx.notify());
+        // Words typed and not yet stored are kept when the panel closes.
+        cx.on_release(|editor, cx| {
+            if editor.input.is_some() {
+                editor.app.update(cx, |state, cx| {
+                    let setup = state.call_scene.clone();
+                    state.set_call_scene(setup, cx);
+                });
+            }
+        })
+        .detach();
         SceneEditor {
             app,
             frames,
@@ -179,7 +210,7 @@ impl SceneEditor {
             selected: None,
             drag: None,
             input: None,
-            bounds: (Vec::new(), Vec::new()),
+            bounds: ((Vec::new(), (0, 0)), Vec::new()),
             _app_subscription: app_subscription,
         }
     }
@@ -188,17 +219,22 @@ impl SceneEditor {
         self.frame = frame;
     }
 
-    fn canvas(&self) -> (f32, f32) {
-        (self.canvas_width, self.canvas_width * 9. / 16.)
+    /// The canvas has the camera frame's shape, so boxes land where the texts are drawn.
+    fn canvas_for(&self, aspect: i32) -> (f32, f32) {
+        (
+            self.canvas_width,
+            self.canvas_width * 1000. / aspect.max(1) as f32,
+        )
     }
 
     fn setup(&self, cx: &App) -> SceneSetup {
         self.app.read(cx).call_scene.clone()
     }
 
-    fn text_boxes(&mut self, texts: &[SceneText]) -> Vec<SceneBox> {
-        if self.bounds.0 != texts {
-            self.bounds = (texts.to_vec(), text_bounds(texts));
+    fn text_boxes(&mut self, setup: &SceneSetup) -> Vec<SceneBox> {
+        let key = (setup.texts.clone(), setup.overlay_size());
+        if self.bounds.0 != key {
+            self.bounds = (key, text_bounds(&setup.texts, setup.overlay_size()));
         }
         self.bounds.1.clone()
     }
@@ -239,7 +275,7 @@ impl SceneEditor {
             drag.mode == Mode::Resize,
             drag.origin,
             moved,
-            self.canvas(),
+            self.canvas_for(state.call_scene.aspect),
             self_view_mirrored(state),
         );
         self.app
@@ -262,6 +298,10 @@ impl SceneEditor {
 
     /// Selecting a text opens a field for its words.
     fn select(&mut self, target: Option<Target>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.input.is_some() && self.selected != target {
+            let setup = self.setup(cx);
+            self.store(setup, cx);
+        }
         self.selected = target;
         let Some(Target::Text(index)) = target else {
             self.input = None;
@@ -282,17 +322,29 @@ impl SceneEditor {
             input.set_value(&value, window, cx);
             input
         });
-        let subscription = cx.subscribe_in(&input, window, move |editor, input, event, _, cx| {
-            if !matches!(event, InputEvent::Change) {
-                return;
-            }
-            let value = input.read(cx).value().to_string();
-            let mut setup = editor.setup(cx);
-            if let Some(text) = setup.texts.get_mut(index) {
-                text.text = value;
-                editor.store(setup, cx);
-            }
-        });
+        // Typing shows the words live; they are stored when the field is left.
+        let subscription =
+            cx.subscribe_in(
+                &input,
+                window,
+                move |editor, input, event, _, cx| match event {
+                    InputEvent::Change => {
+                        let value = input.read(cx).value().to_string();
+                        let mut setup = editor.setup(cx);
+                        if let Some(text) = setup.texts.get_mut(index) {
+                            text.text = value;
+                            editor
+                                .app
+                                .update(cx, |state, cx| state.preview_call_scene(setup, cx));
+                        }
+                    }
+                    InputEvent::Blur | InputEvent::PressEnter { .. } => {
+                        let setup = editor.setup(cx);
+                        editor.store(setup, cx);
+                    }
+                    InputEvent::Focus => {}
+                },
+            );
         self.input = Some((index, input, subscription));
     }
 
@@ -344,13 +396,21 @@ impl SceneEditor {
     }
 
     fn render_canvas(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let (width, height) = self.canvas();
         let image = self.picture(cx);
         let state = self.app.read(cx);
         let mirrored = self_view_mirrored(state);
         let setup = state.call_scene.clone();
         let movable = person_movable(state);
-        let text_boxes = self.text_boxes(&setup.texts);
+        if let Some(aspect) = image.as_ref().and_then(|image| frame_aspect(image))
+            && aspect != setup.aspect
+        {
+            let app = self.app.clone();
+            cx.defer(move |cx| {
+                app.update(cx, |state, cx| state.set_call_scene_aspect(aspect, cx));
+            });
+        }
+        let (width, height) = self.canvas_for(setup.aspect);
+        let text_boxes = self.text_boxes(&setup);
         let mut boxes: Vec<(Target, SceneBox)> = Vec::new();
         if movable {
             boxes.push((Target::Person, person_box(setup.person)));
@@ -359,7 +419,6 @@ impl SceneEditor {
             text_boxes
                 .into_iter()
                 .enumerate()
-                .filter(|(index, _)| !setup.texts[*index].text.trim().is_empty())
                 .map(|(index, scene_box)| (Target::Text(index), scene_box)),
         );
         let selected = self.selected;
@@ -369,6 +428,7 @@ impl SceneEditor {
                 self.handle(
                     target,
                     shown_box(scene_box, mirrored),
+                    (width, height),
                     selected == Some(target),
                     cx,
                 )
@@ -399,20 +459,36 @@ impl SceneEditor {
                     cx.notify();
                 }),
             )
-            .on_mouse_move(cx.listener(|editor, event: &MouseMoveEvent, _, cx| {
-                if event.pressed_button == Some(MouseButton::Left) {
-                    editor.drag_to(event.position, cx);
-                }
-            }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|editor, _, _, cx| editor.end_drag(cx)),
-            )
-            .on_mouse_up_out(
-                MouseButton::Left,
-                cx.listener(|editor, _, _, cx| editor.end_drag(cx)),
-            )
             .children(handles)
+            .when(self.drag.is_some(), |canvas_div| {
+                // While dragging, follow the pointer anywhere in the window, not only over the
+                // canvas.
+                let editor = cx.entity();
+                canvas_div.child(
+                    canvas(
+                        |_, _, _| {},
+                        move |_, _, window, _| {
+                            let moving = editor.clone();
+                            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                                if phase.bubble() && event.pressed_button == Some(MouseButton::Left)
+                                {
+                                    moving.update(cx, |editor, cx| {
+                                        editor.drag_to(event.position, cx)
+                                    });
+                                }
+                            });
+                            let ending = editor.clone();
+                            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                                if phase.bubble() && event.button == MouseButton::Left {
+                                    ending.update(cx, |editor, cx| editor.end_drag(cx));
+                                }
+                            });
+                        },
+                    )
+                    .absolute()
+                    .size_0(),
+                )
+            })
     }
 
     /// A box over the canvas: drag it to move, drag its corner to resize.
@@ -420,11 +496,13 @@ impl SceneEditor {
         &self,
         target: Target,
         shown: SceneBox,
+        canvas: (f32, f32),
         selected: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (width, height) = self.canvas();
-        let (left, top, right, bottom) = shown;
+        let (width, height) = canvas;
+        // Drawn clipped to the canvas, so the resize corner of a large box stays reachable.
+        let (left, top, right, bottom) = clipped_box(shown);
         let unit = SCENE_UNIT as f32;
         let to_x = |value: i32| width * value as f32 / unit;
         let to_y = |value: i32| height * value as f32 / unit;

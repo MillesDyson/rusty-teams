@@ -62,8 +62,12 @@ impl BackgroundFeed {
         self.0.source.lock().expect("feed source lock").clone()
     }
 
-    pub fn push(&self, picture: BackgroundPicture) {
-        *self.0.frame.lock().expect("feed frame lock") = Some(Arc::new(picture));
+    /// Stores a frame of `source`; a frame of a file no longer chosen is dropped.
+    pub fn push(&self, source: &Path, picture: BackgroundPicture) {
+        let current = self.0.source.lock().expect("feed source lock");
+        if current.as_deref() == Some(source) {
+            *self.0.frame.lock().expect("feed frame lock") = Some(Arc::new(picture));
+        }
     }
 
     /// The newest frame; `None` until the first one, which shows as a blurred background.
@@ -486,7 +490,13 @@ mod tests {
         feed.set_source(PathBuf::from("/clips/a.mp4"));
         assert!(feed.latest().is_none());
         assert!(feed.read_within(std::time::Duration::from_secs(60)));
-        feed.push(BackgroundPicture::from_rgb(vec![9; 3], 1, 1).unwrap());
+        let a = Path::new("/clips/a.mp4");
+        feed.push(
+            Path::new("/clips/b.mp4"),
+            BackgroundPicture::from_rgb(vec![5; 3], 1, 1).unwrap(),
+        );
+        assert!(feed.latest().is_none());
+        feed.push(a, BackgroundPicture::from_rgb(vec![9; 3], 1, 1).unwrap());
         assert_eq!(feed.latest().unwrap().covering(1, 1), vec![9, 9, 9]);
         feed.set_source(PathBuf::from("/clips/a.mp4"));
         assert!(feed.latest().is_some());

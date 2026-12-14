@@ -66,7 +66,7 @@ const TILE_RADIUS: f32 = 12.;
 const NAME_PLATE_BACKGROUND: f32 = 0.6;
 const COMPACT_PLATE_BELOW: f32 = 200.;
 pub const CHAT_PANEL_TAG: &str = "shell/islands/main/call-chat-panel";
-pub const SCENE_PANEL_TAG: &str = "call-scene-panel";
+pub const SCENE_PANEL_TAG: &str = "shell/islands/main/call-scene-panel";
 const SCENE_PANEL_PADDING: f32 = 16.;
 /// The editor canvas in the scene panel: the panel's default width less its padding.
 pub const SCENE_CANVAS_WIDTH: f32 =
