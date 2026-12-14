@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use crate::error::{Error, Result};
 use crate::signaling::{
-    MeetingTarget, Participant, chat_thread_id, endpoint_state, subscribe_request,
+    MeetingTarget, Participant, chat_thread_id, endpoint_state, meeting_message, subscribe_request,
 };
 use crate::trouter_events::CallbackLinks;
 
@@ -37,6 +37,9 @@ pub fn target_from_answer(body: &Value, meeting_data: &Value) -> Result<MeetingT
             .ok_or_else(not_found)?,
         organizer_id: answer_text(body, "/meetingInfo/organizerId").ok_or_else(not_found)?,
         meeting_data: Some(meeting_data.clone()),
+        message_id: answer_text(body, "/activeModalities/groupChat/messageId")
+            .as_deref()
+            .and_then(meeting_message),
     })
 }
 
@@ -103,6 +106,26 @@ mod tests {
                 .unwrap()
                 .tenant_id,
             "tenant-2"
+        );
+    }
+
+    #[test]
+    fn a_channel_answer_keeps_its_message() {
+        let body = json!({
+            "activeModalities": {"groupChat": {"threadId": "19:c@thread.tacv2", "messageId": "1700000000123"}},
+            "meetingInfo": {"tenantId": "t", "organizerId": "o"},
+        });
+        let target = target_from_answer(&body, &meeting_data()).unwrap();
+        assert_eq!(target.message_id(), "1700000000123");
+        let chat = json!({
+            "activeModalities": {"groupChat": {"threadId": "19:x", "messageId": "0"}},
+            "meetingInfo": {"tenantId": "t", "organizerId": "o"},
+        });
+        assert_eq!(
+            target_from_answer(&chat, &meeting_data())
+                .unwrap()
+                .message_id,
+            None
         );
     }
 
