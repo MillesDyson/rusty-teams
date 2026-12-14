@@ -533,6 +533,7 @@ calls:
     background_none: Nenhum
     background_blur: Desfoque
     add_image: Adicionar imagem...
+    add_image_or_video: Adicionar imagem ou vídeo...
   prejoin:
     camera_off: Sua câmera está desligada
     default_device: Dispositivo padrão

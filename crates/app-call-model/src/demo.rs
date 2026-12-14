@@ -472,6 +472,7 @@ async fn ring_until_answered(control: &mut CallControl, script: &DemoCall) -> bo
 /// The demo self view: blurred or not, in the user's scene, mirrored when the effects say so.
 struct DemoSelf {
     blur: bool,
+    feed: Option<calling::BackgroundFeed>,
     mirror: bool,
     scene: calling::scene::CameraScene,
     overlay: calling::scene::OverlayStage,
@@ -492,6 +493,7 @@ fn publish_demo_video(
             self_view_in_scene(
                 (tick + SELF_PHASE) as usize,
                 own.blur,
+                own.feed.as_ref().and_then(calling::BackgroundFeed::latest),
                 &own.scene,
                 own.mirror,
                 &mut own.overlay,
@@ -617,6 +619,7 @@ async fn speak_until_hangup(
     let mut incoming_video = true;
     let mut own = DemoSelf {
         blur: false,
+        feed: None,
         mirror: true,
         scene: calling::scene::CameraScene::default(),
         overlay: calling::scene::OverlayStage::default(),
@@ -788,7 +791,13 @@ async fn speak_until_hangup(
                     caption_ticks = 0;
                     control.send(CallUpdate::Captions(if on { CaptionState::On } else { CaptionState::Off }));
                 }
-                Some(CallCommand::SetBackground(choice)) => own.blur = choice != BackgroundChoice::None,
+                Some(CallCommand::SetBackground(choice)) => {
+                    own.blur = choice != BackgroundChoice::None;
+                    own.feed = match choice {
+                        BackgroundChoice::Video(feed) => Some(feed),
+                        _ => None,
+                    };
+                }
                 Some(CallCommand::SetCameraEffects(effects)) => own.mirror = effects.mirror,
                 Some(CallCommand::SetCameraScene(camera_scene)) => own.scene = camera_scene,
                 Some(CallCommand::SetIncomingVideo(enabled)) => {

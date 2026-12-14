@@ -109,6 +109,10 @@ impl CameraPreview {
         match choice {
             BackgroundChoice::None => self.apply_background(false, None),
             BackgroundChoice::Blur => self.apply_background(true, None),
+            BackgroundChoice::Video(feed) => {
+                self.blur.set_feed(feed);
+                self.blur.set_enabled(true);
+            }
             BackgroundChoice::Image(path) => {
                 let blur = self.blur.clone();
                 let latest_request = self.background_request.clone();

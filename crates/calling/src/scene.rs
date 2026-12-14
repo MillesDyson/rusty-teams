@@ -12,7 +12,6 @@ use crate::mask::Mask;
 pub const SCENE_UNIT: i32 = 1000;
 pub const SCALE_MIN: i32 = 200;
 pub const SCALE_MAX: i32 = 1500;
-const NEUTRAL_CHROMA: u8 = 128;
 
 /// The person's picture: its centre in thousandths of the frame and its size in thousandths of
 /// the frame size. The default is the camera as it is.
@@ -381,6 +380,7 @@ fn chroma_of(red: u8, green: u8, blue: u8) -> (u8, u8) {
 
 #[cfg(test)]
 mod tests {
+    const NEUTRAL_CHROMA: u8 = 128;
     use super::*;
 
     fn frame(width: u32, height: u32, luma: impl Fn(usize, usize) -> u8) -> I420Buffer {

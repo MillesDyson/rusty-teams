@@ -543,6 +543,7 @@ calls:
     background_none: None
     background_blur: Blur
     add_image: Add image...
+    add_image_or_video: Add image or video...
   prejoin:
     camera_off: Your camera is off
     default_device: Default device

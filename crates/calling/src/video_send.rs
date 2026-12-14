@@ -545,6 +545,11 @@ impl LocalVideo {
         self.blur.set_enabled(enabled);
     }
 
+    pub fn set_background_feed(&self, feed: crate::background::BackgroundFeed) {
+        self.blur.set_feed(feed);
+        self.blur.set_enabled(true);
+    }
+
     pub fn set_effects(&self, effects: CameraEffects) {
         self.blur.set_effects(effects);
     }

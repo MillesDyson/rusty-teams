@@ -859,6 +859,7 @@ pub(super) async fn apply_background(
     match choice {
         BackgroundChoice::None => local_video.set_background(false, None),
         BackgroundChoice::Blur => local_video.set_background(true, None),
+        BackgroundChoice::Video(feed) => local_video.set_background_feed(feed),
         BackgroundChoice::Image(path) => {
             match tokio::task::spawn_blocking(move || BackgroundPicture::load(&path)).await {
                 Ok(Ok(picture)) => local_video.set_background(true, Some(Arc::new(picture))),

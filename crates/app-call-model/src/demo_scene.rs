@@ -1,9 +1,13 @@
-use calling::VideoPicture;
+use std::sync::Arc;
+
 use calling::blur::{compose, compose_i420};
 use calling::camera::i420_from_rgba;
+use calling::composite::{Backdrop, PicturePlanes, composite};
 use calling::mask::Mask;
+use calling::matte::{Planes, refine};
 use calling::scene::{CameraScene, OverlayStage, place_person};
 use calling::video_frame::bgra_from_i420;
+use calling::{BackgroundPicture, VideoPicture};
 
 pub const SCENE_WIDTH: usize = 640;
 pub const SCENE_HEIGHT: usize = 360;
@@ -62,15 +66,18 @@ fn person_mask() -> Mask {
 }
 
 /// The demo self view with the camera scene applied as the effects stage does: the person
-/// moved over the blurred background and the texts on top. Mirrored like the real self view.
+/// moved over the background (`picture`, else blurred) and the texts on top. Mirrored like the
+/// real self view.
 pub fn self_view_in_scene(
     tick: usize,
     blur: bool,
+    picture: Option<Arc<BackgroundPicture>>,
     camera_scene: &CameraScene,
     mirror: bool,
     overlay: &mut OverlayStage,
 ) -> VideoPicture {
-    if camera_scene.person.is_identity() && camera_scene.overlay.is_none() {
+    let plain = picture.is_none() || !blur;
+    if plain && camera_scene.person.is_identity() && camera_scene.overlay.is_none() {
         let mut picture = self_view(tick, blur);
         if mirror {
             picture.flip_horizontally();
@@ -84,7 +91,15 @@ pub fn self_view_in_scene(
         if !camera_scene.person.is_identity() {
             (buffer, mask) = place_person(&buffer, &mask, camera_scene.person);
         }
-        compose_i420(&mut buffer, &mask);
+        match picture {
+            Some(picture) => {
+                let (width, height) = (SCENE_WIDTH, SCENE_HEIGHT);
+                let planes = PicturePlanes::new(&picture.covering(width, height), width, height);
+                let matte = refine(&mask, Planes::of(&buffer));
+                composite(&mut buffer, &matte, Backdrop::Picture(&planes));
+            }
+            None => compose_i420(&mut buffer, &mask),
+        }
     }
     if let Some(picture) = &camera_scene.overlay {
         overlay.blend(&mut buffer, picture);
@@ -141,5 +156,30 @@ mod tests {
             person_only[center],
         ];
         assert_eq!(blurred.bgra[center..center + 3], person_bgra);
+    }
+
+    #[test]
+    fn a_video_frame_replaces_the_room_and_the_person_stays() {
+        let green = BackgroundPicture::from_rgb([20, 200, 40].repeat(16), 4, 4).unwrap();
+        let picture = self_view_in_scene(
+            0,
+            true,
+            Some(Arc::new(green)),
+            &CameraScene::default(),
+            false,
+            &mut OverlayStage::default(),
+        );
+        let at = |x: usize, y: usize| {
+            let index = (y * SCENE_WIDTH + x) * 4;
+            let pixel = &picture.bgra[index..index + 3];
+            (pixel[2], pixel[1], pixel[0])
+        };
+        let (red, green, blue) = at(20, 20);
+        assert!(
+            green > 150 && red < 70 && blue < 90,
+            "corner shows the video: {red} {green} {blue}"
+        );
+        let (red, _, blue) = at(SCENE_WIDTH / 2, SCENE_HEIGHT * 9 / 10);
+        assert!(blue > red, "the shirt stays");
     }
 }

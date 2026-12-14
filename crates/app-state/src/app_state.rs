@@ -285,6 +285,8 @@ pub struct AppState {
     /// The texts `call_camera_scene`'s overlay shows, and whether a drawing is under way.
     pub(crate) call_scene_drawn: Vec<app_base::camera_scene::SceneText>,
     pub(crate) call_scene_drawing: bool,
+    /// Set by the app when libmpv loads: own backgrounds may then be videos.
+    pub call_video_backgrounds: bool,
     pub meet_now_pending: bool,
     pub prejoin: Option<crate::call::PendingJoin>,
     pub prejoin_count: u64,
@@ -501,6 +503,7 @@ impl AppState {
             call_camera_scene: Default::default(),
             call_scene_drawn: Vec::new(),
             call_scene_drawing: false,
+            call_video_backgrounds: false,
             meet_now_pending: false,
             prejoin: None,
             prejoin_count: 0,

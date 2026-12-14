@@ -348,6 +348,8 @@ pub struct CameraMenu {
     pub images: Vec<(String, String, Option<PathBuf>)>,
     pub customs: Vec<PathBuf>,
     pub quality: calling::VideoQuality,
+    /// Own backgrounds may be videos (libmpv is there).
+    pub videos: bool,
 }
 
 impl CameraMenu {
@@ -393,6 +395,7 @@ impl CameraMenu {
                 .cloned()
                 .collect(),
             quality: state.call_video_quality,
+            videos: state.call_video_backgrounds,
         }
     }
 }
@@ -455,6 +458,13 @@ fn thumbnail(
         .cursor_pointer()
         .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
         .child(match path {
+            Some(path) if crate::call::background::is_video_file(&path) => div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon(IconName::Video, 20., theme::text_muted()))
+                .into_any_element(),
             Some(path) => img(bounded(path))
                 .size_full()
                 .object_fit(ObjectFit::Cover)
@@ -616,8 +626,13 @@ pub fn background_items(popup: PopupMenu, app: &Entity<AppState>, menu: &CameraM
                 .children(defaults.chain(customs))
         }));
     }
+    let add_label = if menu.videos {
+        tr("calls.chrome.add_image_or_video")
+    } else {
+        tr("calls.chrome.add_image")
+    };
     popup.item(
-        PopupMenuItem::new(tr("calls.chrome.add_image"))
+        PopupMenuItem::new(add_label)
             .icon(IconName::Plus)
             .on_click(move |_, _, cx| {
                 add_app.update(cx, |state, cx| state.add_call_background(cx))

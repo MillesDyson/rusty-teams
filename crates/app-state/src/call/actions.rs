@@ -12,7 +12,8 @@ use calling::{
 use gpui_kit::*;
 
 use super::background::{
-    BACKGROUND_META_KEY, BackgroundPick, SHOWN_IMAGES, is_image_file, save_custom_backgrounds,
+    BACKGROUND_META_KEY, BackgroundPick, SHOWN_IMAGES, is_image_file, is_video_file,
+    save_custom_backgrounds,
 };
 use super::demo::{
     DemoCall, DemoScene, demo_caller, demo_guests, demo_ring, demo_video_ring, start_demo_call,
@@ -1398,8 +1399,14 @@ impl AppState {
                 return;
             };
             this.update(cx, |state, cx| {
-                if !is_image_file(&path) {
-                    state.raise_notice("Pick a JPG or PNG picture".to_owned(), None, cx);
+                let video = state.call_video_backgrounds && is_video_file(&path);
+                if !is_image_file(&path) && !video {
+                    let notice = if state.call_video_backgrounds {
+                        "Pick a JPG or PNG picture, or an MP4, MOV or WebM video"
+                    } else {
+                        "Pick a JPG or PNG picture"
+                    };
+                    state.raise_notice(notice.to_owned(), None, cx);
                     return;
                 }
                 state.call_backgrounds.add_custom(path.clone());

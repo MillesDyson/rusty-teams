@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use libwebrtc::native::yuv_helper::i420_to_abgr;
 use libwebrtc::video_frame::{I420Buffer, VideoBuffer as _};
 
-use crate::background::BackgroundPicture;
+use crate::background::{BackgroundFeed, BackgroundPicture};
 use crate::camera::i420_from_rgba;
 use crate::composite::{Backdrop, PicturePlanes, composite};
 use crate::effects::CameraEffects;
@@ -76,6 +76,7 @@ pub struct BlurSettings {
     standout: AtomicBool,
     average_micros: AtomicU32,
     picture: Mutex<Option<Arc<BackgroundPicture>>>,
+    feed: Mutex<Option<BackgroundFeed>>,
     effects: Mutex<CameraEffects>,
     cutout: Mutex<Option<Arc<Cutout>>>,
     model: Mutex<&'static str>,
@@ -120,12 +121,24 @@ impl BlurSettings {
         self.cutout.lock().expect("cutout lock").clone()
     }
 
+    /// Also stops a moving background: a still picture or none replaces it.
     pub fn set_picture(&self, picture: Option<Arc<BackgroundPicture>>) {
         *self.picture.lock().expect("picture lock") = picture;
+        *self.feed.lock().expect("feed lock") = None;
+    }
+
+    /// A moving background; it shows blurred until its first frame.
+    pub fn set_feed(&self, feed: BackgroundFeed) {
+        *self.picture.lock().expect("picture lock") = None;
+        *self.feed.lock().expect("feed lock") = Some(feed);
     }
 
     fn picture(&self) -> Option<Arc<BackgroundPicture>> {
-        self.picture.lock().expect("picture lock").clone()
+        let feed = self.feed.lock().expect("feed lock").clone();
+        match feed {
+            Some(feed) => feed.latest(),
+            None => self.picture.lock().expect("picture lock").clone(),
+        }
     }
 
     pub fn set_effects(&self, effects: CameraEffects) {
@@ -737,6 +750,19 @@ mod tests {
 
     fn refine_rgba(mask: &Mask, rgba: &[u8], width: usize, height: usize) -> Matte {
         crate::matte::refine_rgba(mask, rgba, width, height)
+    }
+
+    #[test]
+    fn a_moving_background_shows_its_feed_until_a_picture_replaces_it() {
+        let settings = BlurSettings::default();
+        let feed = BackgroundFeed::default();
+        settings.set_feed(feed.clone());
+        assert!(settings.picture().is_none());
+        feed.push(BackgroundPicture::from_rgb(vec![7; 3], 1, 1).unwrap());
+        assert_eq!(settings.picture().unwrap().covering(1, 1), vec![7, 7, 7]);
+        let still = Arc::new(BackgroundPicture::from_rgb(vec![1; 3], 1, 1).unwrap());
+        settings.set_picture(Some(still.clone()));
+        assert!(Arc::ptr_eq(&settings.picture().unwrap(), &still));
     }
 
     #[test]

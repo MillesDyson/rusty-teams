@@ -543,6 +543,7 @@ calls:
     background_none: Keiner
     background_blur: Unscharf
     add_image: Bild hinzufügen...
+    add_image_or_video: Bild oder Video hinzufügen...
   prejoin:
     camera_off: Ihre Kamera ist aus
     default_device: Standardgerät
