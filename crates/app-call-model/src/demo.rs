@@ -17,7 +17,7 @@ use calling::{
 };
 use calling::{CallDiagnostics, SdpLine, SdpSummary, StatsSample};
 
-use super::demo_scene::self_view;
+use super::demo_scene::self_view_in_scene;
 use super::end_screen::EndCause;
 use tokio::time::{interval, sleep};
 
@@ -469,19 +469,33 @@ async fn ring_until_answered(control: &mut CallControl, script: &DemoCall) -> bo
     true
 }
 
+/// The demo self view: blurred or not, in the user's scene, mirrored when the effects say so.
+struct DemoSelf {
+    blur: bool,
+    mirror: bool,
+    scene: calling::scene::CameraScene,
+    overlay: calling::scene::OverlayStage,
+}
+
 fn publish_demo_video(
     control: &CallControl,
     people: &[Person],
     tick: u32,
     sharing: bool,
     sharer: Option<&str>,
-    camera: Option<bool>,
+    camera: Option<&mut DemoSelf>,
     cameras: usize,
 ) {
-    if let Some(blur) = camera {
+    if let Some(own) = camera {
         control.video.publish(
             VideoKey::LocalCamera,
-            self_view((tick + SELF_PHASE) as usize, blur),
+            self_view_in_scene(
+                (tick + SELF_PHASE) as usize,
+                own.blur,
+                &own.scene,
+                own.mirror,
+                &mut own.overlay,
+            ),
         );
     }
     for (index, (mri, _)) in people.iter().take(cameras).enumerate() {
@@ -601,7 +615,12 @@ async fn speak_until_hangup(
     let mut sharing = false;
     let mut camera_on = false;
     let mut incoming_video = true;
-    let mut blur = false;
+    let mut own = DemoSelf {
+        blur: false,
+        mirror: true,
+        scene: calling::scene::CameraScene::default(),
+        overlay: calling::scene::OverlayStage::default(),
+    };
     let mut captions_on = scene == DemoScene::Recording;
     let mut recording_on = matches!(scene, DemoScene::Recording | DemoScene::Consent);
     let mut transcribing_on = scene == DemoScene::Recording;
@@ -623,7 +642,7 @@ async fn speak_until_hangup(
                     sharing = share_now;
                     control.send(CallUpdate::ScreenShare(sharer.clone().filter(|_| sharing)));
                 }
-                publish_demo_video(&control, if incoming_video { people.as_slice() } else { &[] }, video_ticks, sharing, sharer.as_deref(), camera_on.then_some(blur), scene.cameras());
+                publish_demo_video(&control, if incoming_video { people.as_slice() } else { &[] }, video_ticks, sharing, sharer.as_deref(), camera_on.then_some(&mut own), scene.cameras());
                 video_ticks += 1;
             }
             _ = tick.tick() => {
@@ -769,13 +788,15 @@ async fn speak_until_hangup(
                     caption_ticks = 0;
                     control.send(CallUpdate::Captions(if on { CaptionState::On } else { CaptionState::Off }));
                 }
-                Some(CallCommand::SetBackground(choice)) => blur = choice != BackgroundChoice::None,
+                Some(CallCommand::SetBackground(choice)) => own.blur = choice != BackgroundChoice::None,
+                Some(CallCommand::SetCameraEffects(effects)) => own.mirror = effects.mirror,
+                Some(CallCommand::SetCameraScene(camera_scene)) => own.scene = camera_scene,
                 Some(CallCommand::SetIncomingVideo(enabled)) => {
                     incoming_video = enabled;
                     people.iter().for_each(|(mri, _)| control.video.forget(&VideoKey::Person(mri.clone())));
                     control.send(CallUpdate::IncomingVideo(enabled));
                 }
-                Some(CallCommand::SetCameraEffects(_) | CallCommand::SetCameraScene(_) | CallCommand::SetVideoQuality(_) | CallCommand::SetVideoWants(_) | CallCommand::SetShareMotion(_) | CallCommand::SetShareStandout(_)) => {}
+                Some(CallCommand::SetVideoQuality(_) | CallCommand::SetVideoWants(_) | CallCommand::SetShareMotion(_) | CallCommand::SetShareStandout(_)) => {}
                 Some(CallCommand::StartRecording { kind, .. }) => {
                     recording_on = kind != RecordingKind::TranscriptOnly;
                     transcribing_on = true;

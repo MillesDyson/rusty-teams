@@ -17,11 +17,11 @@ use crate::i18n::tr;
 use crate::theme;
 use crate::views::call_extras::{CameraMenu, background_items};
 use crate::views::prejoin_view::demo_devices;
+use crate::views::scene_editor::{SceneEditor, SceneFrames};
 
 const FPS_TICK: Duration = Duration::from_millis(500);
-const PREVIEW_WIDTH: f32 = 288.;
-const PREVIEW_HEIGHT: f32 = 162.;
-const PREVIEW_RADIUS: f32 = 10.;
+const DEMO_FRAME: Duration = Duration::from_millis(100);
+const EDITOR_WIDTH: f32 = 384.;
 const SOFT_FOCUS_LEVELS: [(&str, u8); 3] = [("Low", 25), ("Medium", 50), ("High", 75)];
 const CAMERA_IN_USE: &str = "Camera is in use by the call";
 const DEFAULT_DEVICE_LABEL: &str = "Default device";
@@ -75,6 +75,8 @@ fn label_of(entries: &[DeviceEntry], choice: &DeviceChoice, fallback: &str) -> S
 pub struct DevicesView {
     app: Entity<AppState>,
     preview: CameraPreview,
+    scene_editor: Entity<SceneEditor>,
+    shown_scene: calling::scene::CameraScene,
     cameras: Vec<DeviceEntry>,
     audio_devices: DeviceLists,
     camera: DeviceChoice,
@@ -89,6 +91,7 @@ impl DevicesView {
         let app_subscription = cx.observe(&app, |view, _, cx| {
             view.sync_preview_block(cx);
             view.sync_background(cx);
+            view.sync_scene(cx);
         });
         let release = cx.on_release(|view, cx| view.preview.stop(cx));
         let (preview, mut updates) = CameraPreview::new();
@@ -118,6 +121,7 @@ impl DevicesView {
             }
         })
         .detach();
+        let app_for_editor = app.clone();
         let mut view = DevicesView {
             app,
             preview,
@@ -129,12 +133,20 @@ impl DevicesView {
             },
             camera,
             background: BackgroundPick::None,
+            scene_editor: cx.new(|cx| {
+                SceneEditor::new(app_for_editor, SceneFrames::Given, EDITOR_WIDTH, false, cx)
+            }),
+            shown_scene: calling::scene::CameraScene::default(),
             preview_blocked,
             _app_subscription: app_subscription,
             _release: release,
         };
         view.load_devices(demo, cx);
         view.sync_background(cx);
+        view.sync_scene(cx);
+        if demo {
+            view.run_demo_frames(cx);
+        }
         // Teams' backgrounds are otherwise fetched only when a call starts.
         let app = view.app.clone();
         cx.defer(move |cx| app.update(cx, |state, cx| state.refresh_call_backgrounds(cx)));
@@ -174,7 +186,39 @@ impl DevicesView {
         .detach();
     }
 
+    /// The demo has no camera: a generated picture stands in, with the scene's texts on it.
+    fn run_demo_frames(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let mut tick = 0u32;
+            loop {
+                cx.background_executor().timer(DEMO_FRAME).await;
+                tick = tick.wrapping_add(1);
+                let published = this.update(cx, |view, cx| {
+                    view.preview.publish_demo_frame(tick);
+                    view.take_frames(cx);
+                });
+                if published.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// The preview shows the scene the app drew last.
+    fn sync_scene(&mut self, cx: &mut Context<Self>) {
+        let scene = self.app.read(cx).call_camera_scene.clone();
+        if scene != self.shown_scene {
+            self.preview.set_scene(scene.clone());
+            self.shown_scene = scene;
+            cx.notify();
+        }
+    }
+
     fn start_preview(&mut self, cx: &Context<Self>) {
+        if self.app.read(cx).mode.demo {
+            return;
+        }
         if !self.preview_blocked {
             let quality = self.app.read(cx).call_video_quality;
             self.preview.start(&self.camera, quality);
@@ -392,7 +436,7 @@ impl DevicesView {
             .on_click(move |_, _, cx| view.update(cx, |view, cx| view.set_mic(flip(mic), cx)))
     }
 
-    fn camera_block(&self, cx: &mut Context<Self>) -> Div {
+    fn camera_block(&mut self, cx: &mut Context<Self>) -> Div {
         let view = cx.entity();
         let camera_label = label_of(&self.cameras, &self.camera, DEFAULT_CAMERA_LABEL);
         let camera_choices = self
@@ -412,47 +456,32 @@ impl DevicesView {
         let background_menu = CameraMenu::of(state);
         let background_label = background_menu.label();
         let background_app = self.app.clone();
-        let image = self.preview.image(Instant::now());
+        let now = Instant::now();
+        // In a call the call owns the camera; its self view is what others get.
+        let image = match state.call.as_ref() {
+            Some(call) => call.pictures.live(&calling::VideoKey::LocalCamera, now),
+            None => self.preview.image(now),
+        };
+        self.scene_editor
+            .update(cx, |editor, _| editor.set_frame(image));
+        let canvas = self.scene_editor.clone();
         v_flex()
             .w_full()
             .child(
-                row()
-                    .items_start()
-                    .flex_wrap()
-                    .child(
-                        div()
-                            .w(px(PREVIEW_WIDTH))
-                            .h(px(PREVIEW_HEIGHT))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .overflow_hidden()
-                            .rounded(px(PREVIEW_RADIUS))
-                            .bg(theme::surface())
-                            .children(image.map(|image| {
-                                img(ImageSource::Render(image))
-                                    .size_full()
-                                    .object_fit(ObjectFit::Cover)
-                                    .rounded(px(PREVIEW_RADIUS))
-                            })),
-                    )
-                    .child(
-                        v_flex()
-                            .gap(px(12.))
-                            .child(device_label("Camera"))
-                            .child(select("camera-select", camera_label, false, camera_choices))
-                            .child(device_label("Background"))
-                            .child(menu_select(
-                                "background-select",
-                                background_label,
-                                SELECT_WIDTH,
-                                false,
-                                move |menu| {
-                                    background_items(menu, &background_app, &background_menu)
-                                },
-                            )),
-                    ),
+                row().items_start().flex_wrap().child(canvas).child(
+                    v_flex()
+                        .gap(px(12.))
+                        .child(device_label("Camera"))
+                        .child(select("camera-select", camera_label, false, camera_choices))
+                        .child(device_label("Background"))
+                        .child(menu_select(
+                            "background-select",
+                            background_label,
+                            SELECT_WIDTH,
+                            false,
+                            move |menu| background_items(menu, &background_app, &background_menu),
+                        )),
+                ),
             )
             .child(
                 div()

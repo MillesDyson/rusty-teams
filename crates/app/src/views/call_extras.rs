@@ -488,6 +488,7 @@ fn effect_switch_item(
 }
 
 pub fn effect_items(popup: PopupMenu, app: &Entity<AppState>) -> PopupMenu {
+    let scene_app = app.clone();
     popup
         .separator()
         .item(PopupMenuItem::label(tr("calls.chrome.effects")))
@@ -519,6 +520,37 @@ pub fn effect_items(popup: PopupMenu, app: &Entity<AppState>) -> PopupMenu {
             |effects| effects.soft_focus,
             |effects| effects.soft_focus = !effects.soft_focus,
         ))
+        .item(
+            PopupMenuItem::new(tr("calls.chrome.edit_scene")).on_click(move |_, _, cx| {
+                open_scene_editor(&scene_app, cx);
+            }),
+        )
+}
+
+/// In a call the scene editor opens beside the stage and edits the call's own picture;
+/// outside one it is in Settings > Devices.
+fn open_scene_editor(app: &Entity<AppState>, cx: &mut App) {
+    if app.read(cx).call.is_some() {
+        let editor_app = app.clone();
+        let editor = cx.new(|cx| {
+            super::scene_editor::SceneEditor::new(
+                editor_app,
+                super::scene_editor::SceneFrames::Call,
+                super::call_view::SCENE_CANVAS_WIDTH,
+                true,
+                cx,
+            )
+        });
+        app.update(cx, |state, cx| state.open_call_scene(editor.into(), cx));
+        return;
+    }
+    crate::main_window::show(cx);
+    let app = app.clone();
+    cx.defer(move |cx| {
+        app.update(cx, |state, cx| {
+            state.open_settings(crate::settings_section::SettingsSection::Devices, cx)
+        })
+    });
 }
 
 pub fn background_items(popup: PopupMenu, app: &Entity<AppState>, menu: &CameraMenu) -> PopupMenu {

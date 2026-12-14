@@ -66,6 +66,11 @@ const TILE_RADIUS: f32 = 12.;
 const NAME_PLATE_BACKGROUND: f32 = 0.6;
 const COMPACT_PLATE_BELOW: f32 = 200.;
 pub const CHAT_PANEL_TAG: &str = "shell/islands/main/call-chat-panel";
+pub const SCENE_PANEL_TAG: &str = "call-scene-panel";
+const SCENE_PANEL_PADDING: f32 = 16.;
+/// The editor canvas in the scene panel: the panel's default width less its padding.
+pub const SCENE_CANVAS_WIDTH: f32 =
+    app_call_model::side_panel::SIDE_PANEL_WIDTH - 2. * SCENE_PANEL_PADDING;
 pub const NO_MICROPHONE_HINT: &str = "No microphone found";
 const AUDIO_OFF_HINT: &str = "Audio is off for this meeting";
 pub const NO_CAMERA_HINT: &str = "No camera found";
@@ -1597,6 +1602,7 @@ pub fn render_call_view(
                 .map(IntoElement::into_any_element),
         )
         .chain(people_panel(app, state, call))
+        .chain(scene_panel(app, state))
         .collect();
     // The row below the toolbar is as wide as the call.
     let row_width = call_width;
@@ -1766,6 +1772,30 @@ fn fullscreen_chrome(id: &'static str, app: &Entity<AppState>, content: Div) -> 
         .child(content)
 }
 
+fn scene_panel(app: &Entity<AppState>, state: &AppState) -> Option<AnyElement> {
+    let editor = state.scene_panel.clone()?;
+    let app = app.clone();
+    Some(
+        side_panel(
+            "call-scene-panel",
+            tr("calls.chrome.scene_panel"),
+            tr("calls.chrome.close_scene_panel"),
+            move |cx| app.update(cx, |state, cx| state.close_call_scene(cx)),
+            div()
+                .id("call-scene-body")
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .overflow_y_scroll()
+                .px(px(SCENE_PANEL_PADDING))
+                .pb(px(SCENE_PANEL_PADDING))
+                .child(editor),
+        )
+        .debug_selector(|| SCENE_PANEL_TAG.into())
+        .into_any_element(),
+    )
+}
+
 fn chat_panel(app: &Entity<AppState>, chat: impl IntoElement) -> AnyElement {
     let app = app.clone();
     side_panel(
@@ -1781,11 +1811,12 @@ fn chat_panel(app: &Entity<AppState>, chat: impl IntoElement) -> AnyElement {
 
 pub fn side_panel(
     panel_id: &'static str,
-    title: &'static str,
-    close_tooltip: &'static str,
+    title: impl Into<SharedString>,
+    close_tooltip: impl Into<SharedString>,
     on_close: impl Fn(&mut App) + 'static,
     body: impl IntoElement,
 ) -> Stateful<Div> {
+    let (title, close_tooltip) = (title.into(), close_tooltip.into());
     v_flex()
         .id(panel_id)
         .size_full()
@@ -1819,7 +1850,9 @@ pub fn side_panel(
                         .rounded(px(7.))
                         .cursor_pointer()
                         .hover(|button| button.bg(theme::row_hover()))
-                        .tooltip(move |window, cx| Tooltip::new(close_tooltip).build(window, cx))
+                        .tooltip(move |window, cx| {
+                            Tooltip::new(close_tooltip.clone()).build(window, cx)
+                        })
                         .child(icon(IconName::Close, 14., theme::text_muted()))
                         .on_click(move |_, _, cx| on_close(cx)),
                 ),

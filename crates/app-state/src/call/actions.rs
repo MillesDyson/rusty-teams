@@ -793,6 +793,7 @@ impl AppState {
         self.save_call_side_panel_width();
         self.call = None;
         self.transcript_panel = None;
+        self.scene_panel = None;
         if back_to_held {
             self.call = self.held_call.take();
         }
@@ -1221,35 +1222,69 @@ impl AppState {
         cx.notify();
     }
 
-    /// Stores the scene and hands it to the call. The texts are drawn off the UI thread; a newer
-    /// setup that arrives meanwhile wins.
+    /// Stores the scene and hands it to the call and the camera previews.
     pub fn set_call_scene(&mut self, setup: SceneSetup, cx: &mut Context<Self>) {
         let setup = setup.clamped();
+        let _ = self.store.set_meta(SCENE_META_KEY, &setup.to_meta());
+        self.show_call_scene(setup, cx);
+    }
+
+    /// Shows the scene without storing it, while the editor drags something.
+    pub fn preview_call_scene(&mut self, setup: SceneSetup, cx: &mut Context<Self>) {
+        self.show_call_scene(setup.clamped(), cx);
+    }
+
+    /// Moving the person reuses the drawn texts; changed texts are drawn off the UI thread,
+    /// one drawing at a time, and the newest texts win.
+    fn show_call_scene(&mut self, setup: SceneSetup, cx: &mut Context<Self>) {
         if setup == self.call_scene {
             return;
         }
-        let _ = self.store.set_meta(SCENE_META_KEY, &setup.to_meta());
-        self.call_scene = setup.clone();
-        self.call_scene_version += 1;
-        let version = self.call_scene_version;
-        let drawing = cx.background_spawn(async move { setup.to_camera_scene() });
+        self.call_scene = setup;
+        if self.call_scene.texts == self.call_scene_drawn {
+            let scene = calling::scene::CameraScene {
+                person: self.call_scene.person.into(),
+                overlay: self.call_camera_scene.overlay.clone(),
+            };
+            self.apply_camera_scene(scene, cx);
+        } else {
+            self.draw_scene_texts(cx);
+        }
+        cx.notify();
+    }
+
+    fn draw_scene_texts(&mut self, cx: &mut Context<Self>) {
+        if self.call_scene_drawing {
+            return;
+        }
+        self.call_scene_drawing = true;
+        let texts = self.call_scene.texts.clone();
+        let drawing = cx.background_spawn({
+            let texts = texts.clone();
+            async move { app_base::camera_scene::render_overlay(&texts).map(std::sync::Arc::new) }
+        });
         cx.spawn(async move |this, cx| {
-            let scene = drawing.await;
+            let overlay = drawing.await;
             this.update(cx, |state, cx| {
-                if state.call_scene_version == version {
-                    state.apply_camera_scene(scene, cx);
+                state.call_scene_drawing = false;
+                state.call_scene_drawn = texts;
+                let scene = calling::scene::CameraScene {
+                    person: state.call_scene.person.into(),
+                    overlay,
+                };
+                state.apply_camera_scene(scene, cx);
+                if state.call_scene.texts != state.call_scene_drawn {
+                    state.draw_scene_texts(cx);
                 }
             })
             .ok();
         })
         .detach();
-        cx.notify();
     }
 
     fn apply_camera_scene(&mut self, scene: calling::scene::CameraScene, cx: &mut Context<Self>) {
         self.call_camera_scene = scene.clone();
         self.send_call_command(CallCommand::SetCameraScene(scene));
-        cx.emit(AppEvent::CameraScene);
         cx.notify();
     }
 

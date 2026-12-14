@@ -1,6 +1,9 @@
 use calling::VideoPicture;
-use calling::blur::compose;
+use calling::blur::{compose, compose_i420};
+use calling::camera::i420_from_rgba;
 use calling::mask::Mask;
+use calling::scene::{CameraScene, OverlayStage, place_person};
+use calling::video_frame::bgra_from_i420;
 
 pub const SCENE_WIDTH: usize = 640;
 pub const SCENE_HEIGHT: usize = 360;
@@ -56,6 +59,41 @@ fn person_mask() -> Mask {
         144,
         |x, y| if person_at(x, y).is_some() { 1. } else { 0. },
     )
+}
+
+/// The demo self view with the camera scene applied as the effects stage does: the person
+/// moved over the blurred background and the texts on top. Mirrored like the real self view.
+pub fn self_view_in_scene(
+    tick: usize,
+    blur: bool,
+    camera_scene: &CameraScene,
+    mirror: bool,
+    overlay: &mut OverlayStage,
+) -> VideoPicture {
+    if camera_scene.person.is_identity() && camera_scene.overlay.is_none() {
+        let mut picture = self_view(tick, blur);
+        if mirror {
+            picture.flip_horizontally();
+        }
+        return picture;
+    }
+    let rgba = scene(tick);
+    let mut buffer = i420_from_rgba(&rgba, SCENE_WIDTH as u32, SCENE_HEIGHT as u32);
+    if blur {
+        let mut mask = person_mask();
+        if !camera_scene.person.is_identity() {
+            (buffer, mask) = place_person(&buffer, &mask, camera_scene.person);
+        }
+        compose_i420(&mut buffer, &mask);
+    }
+    if let Some(picture) = &camera_scene.overlay {
+        overlay.blend(&mut buffer, picture);
+    }
+    let mut picture = bgra_from_i420(buffer);
+    if mirror && camera_scene.overlay.is_none() {
+        picture.flip_horizontally();
+    }
+    picture
 }
 
 /// A drawn head-and-shoulders scene; the mask comes from the drawing, not from the model.

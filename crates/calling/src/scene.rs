@@ -12,7 +12,6 @@ use crate::mask::Mask;
 pub const SCENE_UNIT: i32 = 1000;
 pub const SCALE_MIN: i32 = 200;
 pub const SCALE_MAX: i32 = 1500;
-const BLACK_LUMA: u8 = 16;
 const NEUTRAL_CHROMA: u8 = 128;
 
 /// The person's picture: its centre in thousandths of the frame and its size in thousandths of
@@ -107,7 +106,11 @@ impl SceneOverlay {
     }
 
     pub fn is_blank(&self) -> bool {
-        self.rgba.chunks_exact(4).all(|pixel| pixel[3] == 0)
+        self.rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|pixel| pixel[3] == 0)
     }
 }
 
@@ -124,7 +127,8 @@ impl CameraScene {
 }
 
 /// Moves and scales the person's picture and its mask together. Outside the moved picture the
-/// mask is 0, so the background shows there.
+/// mask is 0, so the background shows there; the frame keeps the camera picture there, so a
+/// blurred background stays the blurred room rather than black.
 pub fn place_person(
     buffer: &I420Buffer,
     mask: &Mask,
@@ -134,8 +138,7 @@ pub fn place_person(
     let (left, top, placed_width, placed_height) = placement.rect(width, height);
     let mut source = copy(buffer);
     let scaled = source.scale(placed_width as i32, placed_height as i32);
-    let mut placed = I420Buffer::new(width as u32, height as u32);
-    fill_black(&mut placed);
+    let mut placed = copy(buffer);
     paste(&scaled, &mut placed, left, top);
     let moved = Mask {
         values: (0..mask.width * mask.height)
@@ -162,13 +165,6 @@ fn copy(buffer: &I420Buffer) -> I420Buffer {
     let mut copied = I420Buffer::new(buffer.width(), buffer.height());
     paste(buffer, &mut copied, 0, 0);
     copied
-}
-
-fn fill_black(buffer: &mut I420Buffer) {
-    let (y, u, v) = buffer.data_mut();
-    y.fill(BLACK_LUMA);
-    u.fill(NEUTRAL_CHROMA);
-    v.fill(NEUTRAL_CHROMA);
 }
 
 /// Copies `source` into `target` with its top left corner at (`left`, `top`), clipped to `target`.
@@ -307,8 +303,11 @@ impl OverlayPlanes {
                 }
                 let index = row * chroma_width + column;
                 chroma_alpha[index] = (weight / 4) as u8;
-                if weight > 0 {
-                    let (red, green, blue) = (red / weight, green / weight, blue / weight);
+                if let (Some(red), Some(green), Some(blue)) = (
+                    red.checked_div(weight),
+                    green.checked_div(weight),
+                    blue.checked_div(weight),
+                ) {
                     let (u, v) = chroma_of(red as u8, green as u8, blue as u8);
                     chroma[0][index] = u;
                     chroma[1][index] = v;
@@ -433,7 +432,7 @@ mod tests {
 
     #[test]
     fn a_smaller_person_moves_with_its_mask_and_leaves_background_around() {
-        let buffer = frame(64, 32, |_, _| 200);
+        let buffer = frame(64, 32, |column, _| if column < 40 { 200 } else { 90 });
         let mask = Mask::filled(16, 8, 1.);
         let placement = PersonPlacement {
             x: 250,
@@ -442,8 +441,11 @@ mod tests {
         };
         let (placed, moved) = place_person(&buffer, &mask, placement);
         assert_eq!((placed.width(), placed.height()), (64, 32));
-        assert_eq!(luma_at(&placed, 16, 16), 200);
-        assert_eq!(luma_at(&placed, 48, 16), BLACK_LUMA);
+        assert_eq!(luma_at(&placed, 8, 16), 200);
+        assert_eq!(luma_at(&placed, 24, 16), 90);
+        // Where the person was, the camera picture stays for the background stage.
+        assert_eq!(luma_at(&placed, 48, 16), 90);
+        assert_eq!(luma_at(&placed, 36, 16), 200);
         let at = |column: usize, row: usize| moved.values[row * moved.width + column];
         assert_eq!(at(4, 4), 1.);
         assert_eq!(at(12, 4), 0.);
@@ -461,7 +463,7 @@ mod tests {
         };
         let (placed, moved) = place_person(&buffer, &mask, placement);
         assert_eq!(luma_at(&placed, 40, 10), 50);
-        assert_eq!(luma_at(&placed, 10, 10), BLACK_LUMA);
+        assert_eq!(luma_at(&placed, 10, 10), 50);
         assert_eq!(moved.values[4 * 16 + 2], 0.);
         assert_eq!(moved.values[4 * 16 + 12], 1.);
     }

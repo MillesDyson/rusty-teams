@@ -57,6 +57,14 @@ settings:
     noise_suppression: "Supressão de ruído"
     noise_suppression_detail: "Remove ruídos de fundo do seu microfone"
     off_in_music_mode: "Desativado enquanto o modo música estiver ligado"
+    scene: "CENA"
+    scene_hint: "Arraste você e seus textos na prévia; arraste um canto para mudar o tamanho. Os outros veem o resultado."
+    scene_needs_background: "Escolha um plano de fundo para se mover. Textos funcionam sem ele."
+    scene_add_text: "Adicionar texto"
+    scene_reset: "Redefinir cena"
+    scene_remove_text: "Remover"
+    scene_new_text: "Seu texto"
+    scene_text_placeholder: "Texto"
   help:
     caption_client: CLIENTE
     caption_paths: CAMINHOS
@@ -518,6 +526,9 @@ calls:
     auto_framing: Enquadramento automático
     adjust_brightness: Ajustar brilho
     soft_focus: Foco suave
+    edit_scene: "Editar cena..."
+    scene_panel: "Cena da câmera"
+    close_scene_panel: "Fechar a cena da câmera"
     background: Plano de fundo
     background_none: Nenhum
     background_blur: Desfoque

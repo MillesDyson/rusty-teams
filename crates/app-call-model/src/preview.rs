@@ -28,6 +28,7 @@ pub struct CameraPreview {
     failure: Arc<Mutex<Option<String>>>,
     counted: (Instant, u64),
     fps: Option<f32>,
+    demo_overlay: Mutex<calling::scene::OverlayStage>,
 }
 
 impl CameraPreview {
@@ -43,6 +44,7 @@ impl CameraPreview {
             failure: Arc::new(Mutex::new(None)),
             counted: (Instant::now(), 0),
             fps: None,
+            demo_overlay: Mutex::default(),
         };
         (preview, receiver)
     }
@@ -83,10 +85,16 @@ impl CameraPreview {
         }
     }
 
+    /// A generated frame with the scene's texts on it; the demo has no camera to segment.
     pub fn publish_demo_frame(&self, tick: u32) {
-        if let Some(picture) =
-            picture_from_i420(pattern_frame(PatternKind::Camera, tick), PREVIEW_MAX_WIDTH)
-        {
+        let mut frame = pattern_frame(PatternKind::Camera, tick);
+        if let Some(overlay) = self.blur.scene().overlay {
+            self.demo_overlay
+                .lock()
+                .expect("demo overlay lock")
+                .blend(&mut frame, &overlay);
+        }
+        if let Some(picture) = picture_from_i420(frame, PREVIEW_MAX_WIDTH) {
             self.hub.publish(VideoKey::LocalCamera, picture);
         }
     }
