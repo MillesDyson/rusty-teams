@@ -66,7 +66,7 @@ impl CameraPreview {
             move |buffer| {
                 frames.fetch_add(1, Ordering::Relaxed);
                 if let Some(mut picture) = picture_from_i420(buffer, PREVIEW_MAX_WIDTH) {
-                    if mirror.effects().mirror {
+                    if mirror.mirror_self_view() {
                         picture.flip_horizontally();
                     }
                     hub.publish(VideoKey::LocalCamera, picture);
@@ -120,6 +120,10 @@ impl CameraPreview {
 
     pub fn set_effects(&self, effects: CameraEffects) {
         self.blur.set_effects(effects);
+    }
+
+    pub fn set_scene(&self, scene: calling::scene::CameraScene) {
+        self.blur.set_scene(scene);
     }
 
     fn apply_background(&self, enabled: bool, picture: Option<Arc<BackgroundPicture>>) {

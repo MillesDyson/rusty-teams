@@ -73,6 +73,8 @@ impl Selection {
 
 pub enum AppEvent {
     Sidebar,
+    /// The camera scene was drawn; camera previews take it from `call_camera_scene`.
+    CameraScene,
     Activity,
     Selection,
     Messages(String),
@@ -278,6 +280,11 @@ pub struct AppState {
     pub call_mic: calling::MicSettings,
     pub call_video_quality: calling::VideoQuality,
     pub call_effects: calling::CameraEffects,
+    /// The scene editor's setup, as stored.
+    pub call_scene: app_base::camera_scene::SceneSetup,
+    /// `call_scene` with its texts drawn, as the camera thread takes it.
+    pub call_camera_scene: calling::scene::CameraScene,
+    pub(crate) call_scene_version: u64,
     pub meet_now_pending: bool,
     pub prejoin: Option<crate::call::PendingJoin>,
     pub prejoin_count: u64,
@@ -488,6 +495,9 @@ impl AppState {
             call_mic: calling::MicSettings::default(),
             call_video_quality: calling::VideoQuality::default(),
             call_effects: calling::CameraEffects::default(),
+            call_scene: Default::default(),
+            call_camera_scene: Default::default(),
+            call_scene_version: 0,
             meet_now_pending: false,
             prejoin: None,
             prejoin_count: 0,
@@ -535,6 +545,8 @@ impl AppState {
         state.call_mic = crate::call::load_mic(&state.store);
         state.call_video_quality = crate::call::load_video_quality(&state.store);
         state.call_effects = crate::call::load_camera_effects(&state.store);
+        state.call_scene = crate::call::load_camera_scene(&state.store);
+        state.call_camera_scene = state.call_scene.to_camera_scene();
         state.join_options = crate::call::load_join_options(&state.store);
         state.call_backgrounds.customs = crate::call::load_custom_backgrounds(&state.store);
         state.load_cached_translation_settings();

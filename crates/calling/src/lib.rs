@@ -64,6 +64,7 @@ pub mod relay;
 pub mod renegotiation;
 pub mod ring;
 pub mod roster;
+pub mod scene;
 pub mod screen;
 pub mod sdp;
 pub mod segmentation;

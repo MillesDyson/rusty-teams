@@ -20,6 +20,7 @@ use crate::organizer::{MeetingCapability, Modality};
 use crate::reaction::Reaction;
 use crate::recording::{RecordingKind, StopScope};
 use crate::roster::{MeetingRole, RosterEntry};
+use crate::scene::CameraScene;
 use crate::screen::{ShareKind, SharePicker, ShareSource};
 use crate::signaling::{Callee, MeetingTarget};
 use crate::state::CallState;
@@ -104,6 +105,8 @@ pub enum CallCommand {
     SetIncomingVideo(bool),
     SetVideoWants(Vec<VideoWant>),
     SetCameraEffects(CameraEffects),
+    /// Where the person sits and the texts over the video; local to this client.
+    SetCameraScene(CameraScene),
     SendReaction(Reaction),
     StartRecording {
         kind: RecordingKind,

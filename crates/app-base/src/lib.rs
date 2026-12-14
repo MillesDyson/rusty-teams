@@ -6,6 +6,7 @@ pub mod appearance;
 pub mod assets;
 pub mod autostart;
 pub mod avatar_image;
+pub mod camera_scene;
 pub mod capabilities;
 pub mod channel_files;
 pub mod crash_log;

@@ -15,6 +15,7 @@ use crate::latest::Latest;
 use crate::mask::Mask;
 use crate::matte::{Matte, Planes, refine};
 use crate::motion::{LumaGrid, propagate};
+use crate::scene::CameraScene;
 use crate::segmentation::LadderSegmenter;
 use crate::standout::Cutout;
 
@@ -80,6 +81,7 @@ pub struct BlurSettings {
     model: Mutex<&'static str>,
     unavailable: AtomicBool,
     composed_on_gpu: AtomicBool,
+    scene: Mutex<CameraScene>,
 }
 
 impl BlurSettings {
@@ -134,8 +136,25 @@ impl BlurSettings {
         *self.effects.lock().expect("effects lock")
     }
 
+    pub fn set_scene(&self, scene: CameraScene) {
+        *self.scene.lock().expect("scene lock") = scene;
+    }
+
+    pub fn scene(&self) -> CameraScene {
+        self.scene.lock().expect("scene lock").clone()
+    }
+
+    /// The self view is mirrored like a mirror, unless the scene has texts: those would read
+    /// backwards. Others always get the unmirrored picture.
+    pub fn mirror_self_view(&self) -> bool {
+        self.effects().mirror && !self.scene.lock().expect("scene lock").has_overlay()
+    }
+
     pub fn active(&self) -> bool {
-        self.enabled() || self.standout() || self.effects().alters_frame()
+        self.enabled()
+            || self.standout()
+            || self.effects().alters_frame()
+            || self.scene.lock().expect("scene lock").has_overlay()
     }
 
     pub fn average_ms(&self) -> f32 {

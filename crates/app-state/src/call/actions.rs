@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use app_base::camera_scene::{SCENE_META_KEY, SceneSetup};
 use app_base::ui_locale::localize_notice;
 use calling::meeting::LiveMeeting;
 use calling::{
@@ -159,6 +160,14 @@ pub fn load_camera_effects(store: &store::Store) -> CameraEffects {
         .map_or_else(CameraEffects::default, |value| {
             CameraEffects::from_meta(&value)
         })
+}
+
+pub fn load_camera_scene(store: &store::Store) -> SceneSetup {
+    store
+        .meta(SCENE_META_KEY)
+        .ok()
+        .flatten()
+        .map_or_else(SceneSetup::default, |value| SceneSetup::from_meta(&value))
 }
 
 pub fn load_video_quality(store: &store::Store) -> calling::VideoQuality {
@@ -397,6 +406,9 @@ impl AppState {
             self.send_background_command(cx);
         }
         self.send_call_command(CallCommand::SetCameraEffects(self.call_effects));
+        if self.call_camera_scene != calling::scene::CameraScene::default() {
+            self.send_call_command(CallCommand::SetCameraScene(self.call_camera_scene.clone()));
+        }
         self.refresh_call_backgrounds(cx);
         self.new_chat = false;
         let report = self.start_call_report();
@@ -1206,6 +1218,38 @@ impl AppState {
         let _ = self.store.set_meta(EFFECTS_META_KEY, &effects.to_meta());
         self.call_effects = effects;
         self.send_call_command(CallCommand::SetCameraEffects(effects));
+        cx.notify();
+    }
+
+    /// Stores the scene and hands it to the call. The texts are drawn off the UI thread; a newer
+    /// setup that arrives meanwhile wins.
+    pub fn set_call_scene(&mut self, setup: SceneSetup, cx: &mut Context<Self>) {
+        let setup = setup.clamped();
+        if setup == self.call_scene {
+            return;
+        }
+        let _ = self.store.set_meta(SCENE_META_KEY, &setup.to_meta());
+        self.call_scene = setup.clone();
+        self.call_scene_version += 1;
+        let version = self.call_scene_version;
+        let drawing = cx.background_spawn(async move { setup.to_camera_scene() });
+        cx.spawn(async move |this, cx| {
+            let scene = drawing.await;
+            this.update(cx, |state, cx| {
+                if state.call_scene_version == version {
+                    state.apply_camera_scene(scene, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn apply_camera_scene(&mut self, scene: calling::scene::CameraScene, cx: &mut Context<Self>) {
+        self.call_camera_scene = scene.clone();
+        self.send_call_command(CallCommand::SetCameraScene(scene));
+        cx.emit(AppEvent::CameraScene);
         cx.notify();
     }
 
@@ -2285,6 +2329,33 @@ mod tests {
         assert_eq!(load_camera_effects(&store), effects);
         let reopened = cx.update(|cx| cx.new(|_| AppState::new(store.clone(), Mode::default())));
         assert_eq!(cx.update(|cx| reopened.read(cx).call_effects), effects);
+    }
+
+    #[gpui_kit::test]
+    fn the_camera_scene_is_remembered_drawn_and_sent_to_the_call(cx: &mut TestAppContext) {
+        use app_base::camera_scene::{Placement, SceneSetup, SceneText};
+        let (app, mut control) = app_with_commands(cx, live_meeting(false), None);
+        let store = cx.update(|cx| app.read(cx).store.clone());
+        assert_eq!(super::load_camera_scene(&store), SceneSetup::default());
+        let setup = SceneSetup {
+            person: Placement {
+                x: 300,
+                y: 500,
+                scale: 600,
+            },
+            texts: vec![SceneText::new("On air")],
+        };
+        cx.update(|cx| app.update(cx, |state, cx| state.set_call_scene(setup.clone(), cx)));
+        cx.run_until_parked();
+        let Some(CallCommand::SetCameraScene(scene)) = control.try_recv_command() else {
+            panic!("the scene goes to the call");
+        };
+        assert_eq!(scene.person.x, 300);
+        assert!(scene.overlay.is_some());
+        assert_eq!(super::load_camera_scene(&store), setup);
+        let reopened = cx.update(|cx| cx.new(|_| AppState::new(store.clone(), Mode::default())));
+        assert_eq!(cx.update(|cx| reopened.read(cx).call_scene.clone()), setup);
+        assert!(cx.update(|cx| reopened.read(cx).call_camera_scene.overlay.is_some()));
     }
 
     #[gpui_kit::test]
